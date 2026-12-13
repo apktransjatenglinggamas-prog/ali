@@ -195,8 +195,12 @@ export interface PramujasaRecord {
   namaHalte: string;
   tunai: KategoriCounts;
   nonTunai: KategoriCounts;
+  manual?: KategoriCounts;
+  ppt?: KategoriCounts;
   totalTunai: number;
   totalNonTunai: number;
+  totalManual?: number;
+  totalPPT?: number;
   totalHalte: number;
   penumpangTurun: number;
   penumpangTransit?: number;

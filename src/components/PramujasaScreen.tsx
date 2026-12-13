@@ -4,7 +4,7 @@
 // BLOK JENIS BISA DILIPAT: tiap jenis punya tombol Lihat / Sembunyikan
 // supaya halaman pendek di HP. Menutup blok TIDAK menghapus isi input.
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Lock, PackageSearch, Trash2 } from 'lucide-react';
+import { Lock, Trash2 } from 'lucide-react';
 import {
   KategoriCounts,
   KategoriKey,
@@ -26,6 +26,7 @@ import {
   LIST_HALTE,
   LIST_KORIDOR,
   LIST_LB,
+  MASTER_SHEET_ID,
   STORAGE_PRAM_KEY,
   bacaStorage,
   emptyKategoriCounts,
@@ -46,16 +47,13 @@ import {
   tglHariIni,
   tulisStorage,
 } from '../utils/anteng';
-import { BrandLogo } from './BrandLogo';
 import { LogoutModal } from './LogoutModal';
 import { ModuleBottomBar } from './ModuleBottomBar';
 import { ModuleCornerDecor, ModuleHeader } from './ModuleHeader';
 import { PengajuanTukarModal } from './PengajuanTukarModal';
 import { WhatsAppShareBox } from './WhatsAppShareBox';
 
-const MASTER_JARAK_GID = '1520186535';
-const MASTER_JARAK_SHEET_ID = '1YV4mBF9uswh2YC5ZLM5aMR_xHS1CzFhFaryTZ-xP8zA';
-const MASTER_JARAK_GVIZ_URL = `https://docs.google.com/spreadsheets/d/${MASTER_JARAK_SHEET_ID}/gviz/tq?tqx=out:json&gid=${MASTER_JARAK_GID}`;
+const MASTER_JARAK_GVIZ_URL = `https://docs.google.com/spreadsheets/d/${MASTER_SHEET_ID}/gviz/tq?tqx=out:json&sheet=MASTER_JARAK`;
 
 const parseJarakKm = (raw: unknown): number | null => {
   if (typeof raw === 'number') {
@@ -436,11 +434,10 @@ export function PramujasaScreen({
   };
   const normPramLocal = (d: PramujasaRecord) => {
     const base = normalizePramRecord(d) as unknown as Record<string, unknown>;
-    const rec = d as unknown as Record<string, unknown>;
-    const tunai = catFrom(base.tunai ?? (d as unknown as { tunai?: unknown }).tunai);
-    const nonTunai = catFrom(base.nonTunai ?? (d as unknown as { nonTunai?: unknown }).nonTunai);
-    const manual = catFrom(rec.manual);
-    const ppt = catFrom(rec.ppt);
+    const tunai = catFrom(base.tunai ?? d.tunai);
+    const nonTunai = catFrom(base.nonTunai ?? d.nonTunai);
+    const manual = catFrom(d.manual);
+    const ppt = catFrom(d.ppt);
     const totalTunai = KATEGORI_LIST.reduce((a, k) => a + tunai[k.key], 0);
     const totalNonTunai = KATEGORI_LIST.reduce((a, k) => a + nonTunai[k.key], 0);
     const totalManual = KATEGORI_LIST.reduce((a, k) => a + manual[k.key], 0);
@@ -743,6 +740,35 @@ export function PramujasaScreen({
     const turunNum = Math.max(0, parseInt(turunHalte, 10) || 0);
     const transitNum = Math.max(0, parseInt(transitHalte, 10) || 0);
     const pptNum = subtotalHalte.subPPT;
+    const hasCurrentData =
+      subtotalHalte.total > 0 || turunNum > 0 || transitNum > 0 || pptNum > 0;
+    const hasPendingData = currentRiw.some(
+      (item) =>
+        item &&
+        item.idPerjalanan === idPerjalanan &&
+        item.status !== 'TERVALIDASI'
+    );
+    if (!hasPendingData && !hasCurrentData) {
+      showToast('Belum ada data halte baru (belum tervalidasi) untuk rit ini.', 'warn');
+      return;
+    }
+
+    const summaryBeforeSubmit = hitungRingkasanLokal(currentRiw);
+    const totalPnp =
+      summaryBeforeSubmit.totalRit +
+      summaryBeforeSubmit.totalPPTRit +
+      subtotalHalte.total +
+      pptNum;
+    const totalTurun = summaryBeforeSubmit.totalTurunRit + turunNum;
+    if (totalPnp !== totalTurun) {
+      setErrorTotal({ pnp: totalPnp, turun: totalTurun });
+      showToast(
+        `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
+        'warn'
+      );
+      return;
+    }
+
     const jam = jamTiba || jamSekarangHHMM();
     const ketVal = ket.trim() || '-';
     const nowTs = timestampSekarang();
@@ -767,8 +793,12 @@ export function PramujasaScreen({
         namaHalte: halteNama,
         tunai: { ...tunaiInputs },
         nonTunai: { ...nonTunaiInputs },
+        manual: { ...manualInputs },
+        ppt: { ...pptInputs },
         totalTunai: subtotalHalte.subTunai,
         totalNonTunai: subtotalHalte.subNonTunai,
+        totalManual: subtotalHalte.subManual,
+        totalPPT: pptNum,
         totalHalte: subtotalHalte.total,
         penumpangTurun: turunNum,
         penumpangTransit: transitNum,
@@ -783,11 +813,7 @@ export function PramujasaScreen({
         idPerjalananAsal: tampilPanelCadangan ? idPerjalananAsal.trim() : '',
         titikGanti: tampilPanelCadangan ? titikGanti : '',
         halteTitikGanti: tampilPanelCadangan ? halteTitikGanti : '',
-      } as PramujasaRecord;
-      (itemHalteAkhir as unknown as Record<string, unknown>).manual = { ...manualInputs };
-      (itemHalteAkhir as unknown as Record<string, unknown>).ppt = { ...pptInputs };
-      (itemHalteAkhir as unknown as Record<string, unknown>).totalManual = subtotalHalte.subManual;
-      (itemHalteAkhir as unknown as Record<string, unknown>).totalPPT = pptNum;
+      };
       currentRiw = [itemHalteAkhir, ...currentRiw];
       tulisStorage(STORAGE_PRAM_KEY, currentRiw);
       setRiwayat(currentRiw);
@@ -915,7 +941,7 @@ export function PramujasaScreen({
           return idUp === 'HT66' || namaUp.includes('BULUPITU');
         }
         return idUp === 'HT24' || namaUp.includes('BUKATEJA');
-      }) || unsentItems[unsentItems.length - 1];
+      }) || unsentItems[0];
     const turunHalteAkhir = halteAkhirItem ? halteAkhirItem.penumpangTurun || 0 : 0;
     const jamTibaAkhir = (halteAkhirItem?.jamTiba || halteAkhirItem?.waktuKirim || jam).replace(':', '.');
     const waktuTempuhMenit = jamBerangkatTimer

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   AlertTriangle,
   Bus,
@@ -9,7 +9,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { DataPramujasaDbItem, MasterUrutItem } from '../types/anteng';
+import { MasterUrutItem } from '../types/anteng';
+
+type DatabaseLookupStatus = 'found' | 'missing' | 'unknown';
 
 interface UrutOverrideModalProps {
   isOpen: boolean;
@@ -21,7 +23,9 @@ interface UrutOverrideModalProps {
   isLbcActive: boolean;
   effectiveQueue: MasterUrutItem[];
   isSlotDone: (slot: MasterUrutItem) => boolean;
-  dataPramujasaDb?: Record<string, DataPramujasaDbItem>;
+  koridor: string;
+  lookupSource: 'DATA_TIMER' | 'DATA_PPA';
+  lookupRecord?: (idPerjalanan: string) => Promise<DatabaseLookupStatus>;
   onSelectSlot: (slot: MasterUrutItem) => void;
   onToggleLbc: (active: boolean) => void;
   onResetToAuto: () => void;
@@ -40,7 +44,9 @@ export function UrutOverrideModal({
   isLbcActive,
   effectiveQueue,
   isSlotDone,
-  dataPramujasaDb = {},
+  koridor,
+  lookupSource,
+  lookupRecord,
   onSelectSlot,
   onToggleLbc,
   onResetToAuto,
@@ -48,6 +54,37 @@ export function UrutOverrideModal({
 }: UrutOverrideModalProps) {
   const [selectedRitFilter, setSelectedRitFilter] = useState('SEMUA');
   const [searchQuery, setSearchQuery] = useState('');
+  const [databaseStatus, setDatabaseStatus] = useState<Record<string, DatabaseLookupStatus>>({});
+
+  const journeyIdBySlot = (slot: MasterUrutItem) =>
+    `${koridor}-${slot.idArmada}${slot.rit}${(tanggal || '').split('-').join('')}`;
+
+  useEffect(() => {
+    if (!isOpen || !lookupRecord) return;
+    let cancelled = false;
+    const updateStatus = (id: string, status: DatabaseLookupStatus) => {
+      if (!cancelled) setDatabaseStatus((prev) => ({ ...prev, [id]: status }));
+    };
+    const queue = [...new Set(effectiveQueue.map(journeyIdBySlot))];
+    let nextIndex = 0;
+    const worker = async () => {
+      while (!cancelled) {
+        const index = nextIndex++;
+        if (index >= queue.length) return;
+        const id = queue[index];
+        try {
+          updateStatus(id, await lookupRecord(id));
+        } catch {
+          updateStatus(id, 'unknown');
+        }
+      }
+    };
+    setDatabaseStatus({});
+    void Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, effectiveQueue, tanggal, koridor, lookupRecord]);
 
   const filteredQueue = useMemo(() => {
     return effectiveQueue.filter((item) => {
@@ -67,19 +104,6 @@ export function UrutOverrideModal({
       return true;
     });
   }, [effectiveQueue, selectedRitFilter, searchQuery]);
-
-  // Hitung jumlah trip yang sudah tercatat di DATA_PRAMUJASA
-  const countPramujasaInput = useMemo(() => {
-    let count = 0;
-    for (const slot of effectiveQueue) {
-      const keyCombo = `${slot.idArmada.toUpperCase()}|${slot.rit.toUpperCase()}`;
-      const keyTgl = tanggal ? `${tanggal}|${keyCombo}` : '';
-      if (dataPramujasaDb[keyCombo] || (keyTgl && dataPramujasaDb[keyTgl])) {
-        count++;
-      }
-    }
-    return count;
-  }, [effectiveQueue, dataPramujasaDb, tanggal]);
 
   if (!isOpen) return null;
 
@@ -224,11 +248,9 @@ export function UrutOverrideModal({
                 <p className="text-xs text-slate-500">
                   Pilih bus dari daftar jika terjadi loncatan urutan kedatangan di lapangan.
                 </p>
-                {countPramujasaInput > 0 && (
-                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 whitespace-nowrap">
-                    {countPramujasaInput} tercatat di DATA_PRAMUJASA
-                  </span>
-                )}
+                <span className="text-[10px] font-extrabold text-slate-500 whitespace-nowrap">
+                  Status diperiksa dari {lookupSource}
+                </span>
               </div>
             </div>
 
@@ -270,10 +292,11 @@ export function UrutOverrideModal({
                 </div>
               ) : (
                 filteredQueue.map((item) => {
-                  const keyCombo = `${item.idArmada.toUpperCase()}|${item.rit.toUpperCase()}`;
-                  const keyTgl = tanggal ? `${tanggal}|${keyCombo}` : '';
-                  const pramItem = dataPramujasaDb[keyCombo] || (keyTgl ? dataPramujasaDb[keyTgl] : undefined);
-                  const isDone = Boolean(pramItem);
+                  const idPerjalanan = journeyIdBySlot(item);
+                  const statusDb = databaseStatus[idPerjalanan];
+                  const isLocallyDone = isSlotDone(item);
+                  const isDone =
+                    statusDb === 'found' || (statusDb !== 'missing' && isLocallyDone);
 
                   const isCurrent =
                     item.idArmada === activeSlot.idArmada && item.rit === activeSlot.rit;
@@ -318,11 +341,31 @@ export function UrutOverrideModal({
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
                             <Clock className="w-3 h-3 text-slate-400" />
-                            <span>Jadwal: {item.jamJadwal || '-'}</span>
+                            <span>
+                              Terminal {item.terminalAwal || '-'} · Jadwal: {item.jamJadwal || '-'}
+                            </span>
                           </div>
-                          {isDone && pramItem?.petugas && (
+                          <div className="text-[10px] font-mono-num text-slate-500">
+                            ID_PERJALANAN: {idPerjalanan}
+                          </div>
+                          {statusDb === 'found' && (
                             <div className="text-[10px] text-teal-700 font-bold">
-                              Petugas: {pramItem.petugas}
+                              Sudah input — {lookupSource}
+                            </div>
+                          )}
+                          {statusDb === 'missing' && (
+                            <div className="text-[10px] text-slate-500 font-bold">
+                              Belum ada di {lookupSource}
+                            </div>
+                          )}
+                          {statusDb === 'unknown' && isLocallyDone && (
+                            <div className="text-[10px] text-amber-700 font-bold">
+                              Tercatat lokal; status {lookupSource} belum terbaca
+                            </div>
+                          )}
+                          {statusDb === 'unknown' && !isLocallyDone && (
+                            <div className="text-[10px] text-amber-700 font-bold">
+                              Status {lookupSource} belum terbaca
                             </div>
                           )}
                         </div>
@@ -333,9 +376,13 @@ export function UrutOverrideModal({
                           <span className="text-[10px] font-black px-2 py-1 rounded-md bg-[#005ea6] text-white">
                             Dipilih
                           </span>
-                        ) : isDone ? (
+                        ) : statusDb === 'found' ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-md bg-teal-100 text-teal-900 border border-teal-300">
-                            <CheckCircle2 className="w-3 h-3 text-teal-600" /> Sudah Input (DATABASE)
+                            <CheckCircle2 className="w-3 h-3 text-teal-600" /> Sudah Input ({lookupSource})
+                          </span>
+                        ) : statusDb !== 'missing' && isLocallyDone ? (
+                          <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-amber-100 text-amber-800">
+                            Sudah Input (Lokal)
                           </span>
                         ) : (
                           <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">
