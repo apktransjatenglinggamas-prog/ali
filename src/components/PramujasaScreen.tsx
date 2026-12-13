@@ -752,14 +752,9 @@ export function PramujasaScreen({
     }
 
     const summaryBeforeSubmit = hitungRingkasanLokal(currentRiw);
-    const totalPnp =
-      summaryBeforeSubmit.totalRit +
-      summaryBeforeSubmit.totalPPTRit +
-      subtotalHalte.total +
-      pptNum;
-    const totalTurun = summaryBeforeSubmit.totalTurunRit + turunNum;
+    const totalPnp = summaryBeforeSubmit.totalRit + summaryBeforeSubmit.totalPPTRit;
+    const totalTurun = summaryBeforeSubmit.totalTurunRit;
     if (totalPnp !== totalTurun) {
-      setErrorTotal({ pnp: totalPnp, turun: totalTurun });
       showToast(
         `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
         'warn'
