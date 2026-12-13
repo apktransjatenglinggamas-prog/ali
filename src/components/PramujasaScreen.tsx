@@ -751,17 +751,6 @@ export function PramujasaScreen({
       return;
     }
 
-    const summaryBeforeSubmit = hitungRingkasanLokal(currentRiw);
-    const totalPnp = summaryBeforeSubmit.totalRit + summaryBeforeSubmit.totalPPTRit;
-    const totalTurun = summaryBeforeSubmit.totalTurunRit;
-    if (totalPnp !== totalTurun) {
-      showToast(
-        `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
-        'warn'
-      );
-      return;
-    }
-
     const jam = jamTiba || jamSekarangHHMM();
     const ketVal = ket.trim() || '-';
     const nowTs = timestampSekarang();
