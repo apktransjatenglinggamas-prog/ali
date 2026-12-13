@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bus,
@@ -292,13 +292,11 @@ export function TimerScreen({
         ? masterUrutHarian
         : getDefaultUrutHarian(pola);
     const termUp = terminalTimer.toUpperCase().trim();
-    const filtered = base.filter((item) => {
-      if (termUp && item.terminalAwal && item.terminalAwal.toUpperCase().trim() !== termUp) {
-        return false;
-      }
-      return true;
-    });
-    return filtered.length > 0 ? filtered : base;
+    return base.filter(
+      (item) =>
+        item.terminalAwal?.toUpperCase().trim() === termUp &&
+        (!item.status || item.status.toUpperCase().trim() === 'AKTIF')
+    );
   }, [masterUrutHarian, pola, terminalTimer]);
 
   const autoResolvedSlot = useMemo<MasterUrutItem | null>(() => {
@@ -373,6 +371,25 @@ export function TimerScreen({
       ) || hasSavedIdPerjalanan(IDS_TIMER_KEY, expectedId)
     );
   };
+
+  const lookupTimerRecord = useCallback(async (journeyId: string) => {
+    const record = await getAppsScriptJson<TimerLookupData>(
+      `${API_TIMER}?idPerjalanan=${encodeURIComponent(journeyId)}&t=${Date.now()}`,
+      6000
+    );
+    if (!record) return 'unknown' as const;
+    if (record.tidakKetemu === true) return 'missing' as const;
+    if (
+      record.idPerjalanan?.trim().toUpperCase() === journeyId.trim().toUpperCase() ||
+      record.jadwal ||
+      record.aktual ||
+      record.terminal ||
+      record.pnpNaik !== undefined
+    ) {
+      return 'found' as const;
+    }
+    return 'unknown' as const;
+  }, []);
 
   const handleChangeTerminal = (term: string) => {
     setTerminalTimer(term);
@@ -1550,7 +1567,9 @@ export function TimerScreen({
         isLbcActive={isLbcActive}
         effectiveQueue={effectiveUrutList}
         isSlotDone={isSlotDoneForTimer}
-        dataPramujasaDb={dataPramujasaDb}
+        koridor={koridor}
+        lookupSource="DATA_TIMER"
+        lookupRecord={lookupTimerRecord}
         onSelectSlot={(slot) => {
           setManualOverrideSlot(slot);
           setIsLbcActive(false);

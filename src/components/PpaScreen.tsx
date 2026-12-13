@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Bus, ChevronRight, Lock, Zap } from 'lucide-react';
 import {
   DataPramujasaDbItem,
@@ -187,13 +187,11 @@ export function PpaScreen({
       masterUrutHarian && masterUrutHarian.length > 0
         ? masterUrutHarian
         : getDefaultUrutHarian('REGULER');
-    const filtered = base.filter((item) => {
-      if (item.terminalAwal && item.terminalAwal.toUpperCase().trim() !== targetTerminalPpa) {
-        return false;
-      }
-      return true;
-    });
-    return filtered.length > 0 ? filtered : base;
+    return base.filter(
+      (item) =>
+        item.terminalAwal?.toUpperCase().trim() === targetTerminalPpa &&
+        (!item.status || item.status.toUpperCase().trim() === 'AKTIF')
+    );
   }, [masterUrutHarian, targetTerminalPpa]);
 
   const autoResolvedSlot = useMemo<MasterUrutItem | null>(() => {
@@ -260,6 +258,50 @@ export function PpaScreen({
         r.status !== 'GAGAL_KIRIM'
     );
   };
+
+  const lookupPpaRecord = useCallback(
+    async (journeyId: string) => {
+      const params = new URLSearchParams({
+        idPerjalanan: journeyId,
+        pos,
+        arah: targetTerminalPpa === 'BUKATEJA' ? 'BP' : 'BK',
+        t: String(Date.now()),
+      });
+      const record = await getAppsScriptJson<Record<string, unknown>>(
+        `${API_PPA}?${params.toString()}`,
+        6000
+      );
+      if (!record) return 'unknown' as const;
+      if (record.tidakKetemu === true || record.notFound === true || record.exists === false) {
+        return 'missing' as const;
+      }
+      if (Array.isArray(record)) {
+        return record.some(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            String(
+              (item as Record<string, unknown>).idPerjalanan ??
+                (item as Record<string, unknown>).ID_PERJALANAN ??
+                ''
+            )
+              .trim()
+              .toUpperCase() === journeyId.trim().toUpperCase()
+        )
+          ? ('found' as const)
+          : ('missing' as const);
+      }
+      const idFromResponse = String(
+        record.idPerjalanan ?? record.ID_PERJALANAN ?? record.id_perjalanan ?? ''
+      )
+        .trim()
+        .toUpperCase();
+      if (idFromResponse === journeyId.trim().toUpperCase()) return 'found' as const;
+      if (record.error) return 'unknown' as const;
+      return 'unknown' as const;
+    },
+    [pos, targetTerminalPpa]
+  );
 
   const pramudiMap = useMemo(() => bangunLookupPegawai(masterPramudi), [masterPramudi]);
   const pramujasaMap = useMemo(() => bangunLookupPegawai(masterPramujasa), [masterPramujasa]);
@@ -984,6 +1026,27 @@ export function PpaScreen({
             </div>
           </div>
 
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-black text-slate-800">ARAH (MASTER_RIT)</label>
+              <span className={`inline-flex items-center gap-1 text-xs font-bold ${arahKetemu ? 'text-[#005ea6]' : 'text-red-600'}`}>
+                {arahKetemu ? 'MASTER_RIT' : 'BELUM KETEMU'}
+              </span>
+            </div>
+            <input
+              type="text"
+              value={arahLabel}
+              readOnly
+              className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] bg-sky-50 font-mono-num font-black text-center text-slate-900 text-base shadow-xs"
+            />
+            {!arahKetemu && (
+              <p className="text-xs mt-1 text-red-600 font-semibold">ARAH tidak ketemu di MASTER_RIT untuk {lb} + {rit}. Cek LB / RIT atau isi MASTER_RIT.</p>
+            )}
+            {ritInfo && !ritInfo.arah && (
+              <p className="text-xs mt-1 text-amber-700 font-semibold">MASTER_RIT ketemu tapi kolom arah kosong — arah diambil dari nama POS sebagai fallback.</p>
+            )}
+          </div>
+
           {/* No Lambung & Rit Terkunci (Tanpa Dropdown) */}
           <div className="rounded-2xl border-2 border-[#005ea6] bg-blue-50/50 p-3 sm:p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -1117,27 +1180,6 @@ export function PpaScreen({
               <div className="mt-2 rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-center text-xs font-extrabold text-red-800">
                 ID + POS + ARAH SUDAH ADA ({idPerjalanan} | {pos} | {arahAktif})
               </div>
-            )}
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-black text-slate-800">ARAH (MASTER_RIT)</label>
-              <span className={`inline-flex items-center gap-1 text-xs font-bold ${arahKetemu ? 'text-[#005ea6]' : 'text-red-600'}`}>
-                {arahKetemu ? 'MASTER_RIT' : 'BELUM KETEMU'}
-              </span>
-            </div>
-            <input
-              type="text"
-              value={arahLabel}
-              readOnly
-              className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] bg-sky-50 font-mono-num font-black text-center text-slate-900 text-base shadow-xs"
-            />
-            {!arahKetemu && (
-              <p className="text-xs mt-1 text-red-600 font-semibold">ARAH tidak ketemu di MASTER_RIT untuk {lb} + {rit}. Cek LB / RIT atau isi MASTER_RIT.</p>
-            )}
-            {ritInfo && !ritInfo.arah && (
-              <p className="text-xs mt-1 text-amber-700 font-semibold">MASTER_RIT ketemu tapi kolom arah kosong — arah diambil dari nama POS sebagai fallback.</p>
             )}
           </div>
 
@@ -1411,7 +1453,9 @@ export function PpaScreen({
         isLbcActive={isLbcActive}
         effectiveQueue={effectiveUrutList}
         isSlotDone={isSlotDoneForPpa}
-        dataPramujasaDb={dataPramujasaDb}
+        koridor={koridor}
+        lookupSource="DATA_PPA"
+        lookupRecord={lookupPpaRecord}
         onSelectSlot={(slot) => {
           setManualOverrideSlot(slot);
           setIsLbcActive(false);
