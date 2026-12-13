@@ -185,6 +185,11 @@ export interface PpaStatusRecord {
   arah: string;
 }
 
+export interface TimerStatusRecord {
+  tanggal: string;
+  idPerjalanan: string;
+}
+
 export type KategoriKey = 'umum' | 'buruh' | 'pelajar' | 'lansia' | 'disabilitas' | 'veteran';
 export type KategoriCounts = Record<KategoriKey, number>;
 

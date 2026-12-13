@@ -9,7 +9,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { DataPramujasaDbItem, MasterUrutItem, PpaStatusRecord } from '../types/anteng';
+import {
+  DataPramujasaDbItem,
+  MasterUrutItem,
+  PpaStatusRecord,
+  TimerStatusRecord,
+} from '../types/anteng';
 
 interface UrutOverrideModalProps {
   isOpen: boolean;
@@ -25,6 +30,9 @@ interface UrutOverrideModalProps {
   ppaContext?: { koridor: string; pos: string; arah: string };
   ppaRecords?: PpaStatusRecord[] | null;
   ppaRecordsLoading?: boolean;
+  timerContext?: { koridor: string };
+  timerRecords?: TimerStatusRecord[] | null;
+  timerRecordsLoading?: boolean;
   onSelectSlot: (slot: MasterUrutItem) => void;
   onToggleLbc: (active: boolean) => void;
   onResetToAuto: () => void;
@@ -57,6 +65,9 @@ export function UrutOverrideModal({
   ppaContext,
   ppaRecords = null,
   ppaRecordsLoading = false,
+  timerContext,
+  timerRecords = null,
+  timerRecordsLoading = false,
   onSelectSlot,
   onToggleLbc,
   onResetToAuto,
@@ -64,6 +75,10 @@ export function UrutOverrideModal({
 }: UrutOverrideModalProps) {
   const [selectedRitFilter, setSelectedRitFilter] = useState('SEMUA');
   const [searchQuery, setSearchQuery] = useState('');
+  const tripContext = ppaContext || timerContext;
+  const databaseRecordsLoading = ppaContext ? ppaRecordsLoading : timerRecordsLoading;
+  const databaseRecords = ppaContext ? ppaRecords : timerRecords;
+  const databaseLabel = ppaContext ? 'DATA_PPA' : 'DATA_TIMER';
 
   const filteredQueue = useMemo(() => {
     return effectiveQueue.filter((item) => {
@@ -240,20 +255,20 @@ export function UrutOverrideModal({
                 <p className="text-xs text-slate-500">
                   Pilih bus dari daftar jika terjadi loncatan urutan kedatangan di lapangan.
                 </p>
-                {!ppaContext && countPramujasaInput > 0 && (
+                {!tripContext && countPramujasaInput > 0 && (
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 whitespace-nowrap">
                     {countPramujasaInput} tercatat di DATA_PRAMUJASA
                   </span>
                 )}
               </div>
-              {ppaContext && !ppaRecordsLoading && ppaRecords === null && (
+              {tripContext && !databaseRecordsLoading && databaseRecords === null && (
                 <p className="text-[11px] font-bold text-amber-800" role="status">
-                  Status DATA_PPA belum dapat dimuat; status input tidak dapat dipastikan.
+                  Status {databaseLabel} belum dapat dimuat; status input tidak dapat dipastikan.
                 </p>
               )}
-              {ppaContext && ppaRecordsLoading && (
+              {tripContext && databaseRecordsLoading && (
                 <p className="text-[11px] font-semibold text-slate-500" role="status">
-                  Memuat status DATA_PPA...
+                  Memuat status {databaseLabel}...
                 </p>
               )}
             </div>
@@ -299,8 +314,8 @@ export function UrutOverrideModal({
                   const keyCombo = `${item.idArmada.toUpperCase()}|${item.rit.toUpperCase()}`;
                   const keyTgl = tanggal ? `${tanggal}|${keyCombo}` : '';
                   const pramItem = dataPramujasaDb[keyCombo] || (keyTgl ? dataPramujasaDb[keyTgl] : undefined);
-                  const idPerjalanan = ppaContext
-                    ? `${ppaContext.koridor}-${item.idArmada}${item.rit}${(tanggal || '').replace(/-/g, '')}`
+                  const idPerjalanan = tripContext
+                    ? `${tripContext.koridor}-${item.idArmada}${item.rit}${(tanggal || '').replace(/-/g, '')}`
                     : '';
                   const ppaRecord = ppaContext
                     ? ppaRecords?.find(
@@ -311,7 +326,16 @@ export function UrutOverrideModal({
                           arahPpaSesuai(record.arah, ppaContext.arah)
                       )
                     : undefined;
-                  const isDone = ppaContext ? Boolean(ppaRecord) : Boolean(pramItem);
+                  const timerRecord = timerContext
+                    ? timerRecords?.find(
+                        (record) =>
+                          record.tanggal === tanggal &&
+                          record.idPerjalanan.trim().toUpperCase() === idPerjalanan.toUpperCase()
+                      )
+                    : undefined;
+                  const isDone = tripContext
+                    ? Boolean(ppaContext ? ppaRecord : timerRecord)
+                    : Boolean(pramItem);
 
                   const isCurrent =
                     item.idArmada === activeSlot.idArmada && item.rit === activeSlot.rit;
@@ -358,7 +382,7 @@ export function UrutOverrideModal({
                             <Clock className="w-3 h-3 text-slate-400" />
                             <span>Jadwal: {item.jamJadwal || '-'}</span>
                           </div>
-                          {ppaContext && (
+                          {tripContext && (
                             <div className="text-[10px] font-mono text-slate-600 break-all">
                               ID_PERJALANAN: {idPerjalanan}
                             </div>
@@ -380,13 +404,13 @@ export function UrutOverrideModal({
                         {isDone ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-md bg-teal-100 text-teal-900 border border-teal-300">
                             <CheckCircle2 className="w-3 h-3 text-teal-600" />{' '}
-                            {ppaContext ? 'Sudah diinput (DATA_PPA)' : 'Sudah Input (DATABASE)'}
+                            {tripContext ? `Sudah diinput (${databaseLabel})` : 'Sudah Input (DATABASE)'}
                           </span>
-                        ) : ppaContext && ppaRecords !== null ? (
+                        ) : tripContext && databaseRecords !== null ? (
                           <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-slate-100 text-slate-700">
                             Belum diinput
                           </span>
-                        ) : ppaContext ? (
+                        ) : tripContext ? (
                           <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-amber-50 text-amber-800">
                             Status belum diketahui
                           </span>

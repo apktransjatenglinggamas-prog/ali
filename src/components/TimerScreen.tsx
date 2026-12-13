@@ -15,6 +15,7 @@ import {
   OperasionalMap,
   TimerLookupData,
   TimerRecord,
+  TimerStatusRecord,
   ToastType,
 } from '../types/anteng';
 import { UrutOverrideModal } from './UrutOverrideModal';
@@ -27,6 +28,7 @@ import {
   STORAGE_TIMER_KEY,
   bacaStorage,
   fetchPramujasaPnpTurunAkhir,
+  fetchTimerStatusRecords,
   findOperasionalRecord,
   getAppsScriptJson,
   getDefaultUrutHarian,
@@ -232,6 +234,8 @@ export function TimerScreen({
   const [manualOverrideSlot, setManualOverrideSlot] = useState<MasterUrutItem | null>(null);
   const [isLbcActive, setIsLbcActive] = useState(false);
   const [showOverrideModal, setShowOverrideModal] = useState(false);
+  const [timerStatusRecords, setTimerStatusRecords] = useState<TimerStatusRecord[] | null>(null);
+  const [loadingTimerStatus, setLoadingTimerStatus] = useState(false);
   const [justSavedSlot, setJustSavedSlot] = useState<{ lb: string; rit: string; idPerj: string } | null>(null);
   const [lb, setLb] = useState('LB01');
   const [rit, setRit] = useState('R01');
@@ -267,6 +271,22 @@ export function TimerScreen({
   const [pramReloadTick, setPramReloadTick] = useState(0);
   const turPnpManualRef = useRef(false);
 
+  useEffect(() => {
+    if (!showOverrideModal) return;
+    let cancelled = false;
+    setTimerStatusRecords(null);
+    setLoadingTimerStatus(true);
+    void fetchTimerStatusRecords().then((records) => {
+      if (!cancelled) {
+        setTimerStatusRecords(records);
+        setLoadingTimerStatus(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showOverrideModal]);
+
   const idPerjalanan = useMemo(
     () =>
       isCadangan && idPerjalananAsal.trim()
@@ -298,7 +318,7 @@ export function TimerScreen({
       }
       return true;
     });
-    return filtered.length > 0 ? filtered : base;
+    return filtered;
   }, [masterUrutHarian, pola, terminalTimer]);
 
   const autoResolvedSlot = useMemo<MasterUrutItem | null>(() => {
@@ -1551,6 +1571,9 @@ export function TimerScreen({
         effectiveQueue={effectiveUrutList}
         isSlotDone={isSlotDoneForTimer}
         dataPramujasaDb={dataPramujasaDb}
+        timerContext={{ koridor }}
+        timerRecords={timerStatusRecords}
+        timerRecordsLoading={loadingTimerStatus}
         onSelectSlot={(slot) => {
           setManualOverrideSlot(slot);
           setIsLbcActive(false);

@@ -16,6 +16,7 @@ import {
   OperasionalRecord,
   PramujasaRecord,
   PpaStatusRecord,
+  TimerStatusRecord,
   UserLoginRecord,
 } from '../types/anteng';
 
@@ -203,6 +204,8 @@ export function handleLogoutAbsensi(defaultRole: string, jamPulang: string): voi
 export const MASTER_SHEET_ID = '1YV4mBF9uswh2YC5ZLM5aMR_xHS1CzFhFaryTZ-xP8zA';
 export const PPA_DATABASE_SHEET_ID = '1lbllphxYB0dWlP5XRRu1hcfaPk4aSveeFrlydxXoF74';
 export const PPA_DATABASE_GID = '970760681';
+export const TIMER_DATABASE_SHEET_ID = '1FvV_fYf3ftfN0AqGKy1cvYT4nwm8qz2hHwr2B2gceXw';
+export const TIMER_DATABASE_GID = '945693396';
 export const OPERASIONAL_SHEET_ID = '1HjjitWcluc4A4_c_GJIk5UixdfVskB6cGK640RWSgPE';
 export const DB_PRAMUJASA_SHEET_ID = '18hJbl_pU9j2VPt3whlo8fF46DWmlUg51ovAizE5wkiA';
 export const LOGO_URL = 'https://i.ibb.co.com/xq9KTq7D/IMG-20261116-WA0038.jpg';
@@ -695,7 +698,7 @@ export function parseGvizJson(txt: string): GvizResponse | null {
 
 function normalizeSpreadsheetDate(value: string): string {
   const raw = value.trim();
-  const gvizDate = raw.match(/^Date\((\d{4}),(\d{1,2}),(\d{1,2})\)$/i);
+  const gvizDate = raw.match(/^Date\((\d{4}),(\d{1,2}),(\d{1,2})(?:,\d+)*\)$/i);
   if (gvizDate) {
     return `${gvizDate[1]}-${pad2(Number(gvizDate[2]) + 1)}-${pad2(gvizDate[3])}`;
   }
@@ -710,48 +713,86 @@ function normalizeSpreadsheetDate(value: string): string {
   return raw;
 }
 
+function getGvizDateText(cell: GvizCell | null | undefined): string {
+  const value = String(cell?.v ?? '').trim();
+  const rawDateValue = /^Date\(|^\d{4}[-/]/i.test(value) ? value : getGvizCellText(cell);
+  return normalizeSpreadsheetDate(rawDateValue);
+}
+
 export async function fetchPpaStatusRecords(): Promise<PpaStatusRecord[] | null> {
+  const table = await fetchSpreadsheetTable(PPA_DATABASE_SHEET_ID, PPA_DATABASE_GID);
+  if (!table) return null;
+  const cols = table.cols || [];
+  const rows = table.rows || [];
+  const indices: Record<string, number> = {};
+  for (let i = 0; i < cols.length; i++) {
+    const label = String(cols[i]?.label || cols[i]?.id || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (label) indices[label] = i;
+  }
+
+  const dateIdx = indices.TANGGAL;
+  const idIdx = indices.IDPERJALANAN;
+  const posIdx = indices.POS;
+  const arahIdx = indices.ARAH;
+  if (
+    dateIdx === undefined ||
+    idIdx === undefined ||
+    posIdx === undefined ||
+    arahIdx === undefined
+  ) {
+    return null;
+  }
+
+  return rows.flatMap((row) => {
+    const cells = row?.c || [];
+    const tanggal = getGvizDateText(cells[dateIdx]);
+    const idPerjalanan = getGvizCellText(cells[idIdx]);
+    const pos = getGvizCellText(cells[posIdx]);
+    const arah = getGvizCellText(cells[arahIdx]);
+    if (!tanggal || !idPerjalanan || !pos || !arah) return [];
+    return [{ tanggal, idPerjalanan, pos, arah }];
+  });
+}
+
+export async function fetchTimerStatusRecords(): Promise<TimerStatusRecord[] | null> {
+  const table = await fetchSpreadsheetTable(TIMER_DATABASE_SHEET_ID, TIMER_DATABASE_GID);
+  if (!table) return null;
+
+  const cols = table.cols || [];
+  const rows = table.rows || [];
+  const indices: Record<string, number> = {};
+  for (let i = 0; i < cols.length; i++) {
+    const label = String(cols[i]?.label || cols[i]?.id || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (label) indices[label] = i;
+  }
+
+  const dateIdx = indices.TANGGAL;
+  const idIdx = indices.IDPERJALANAN;
+  if (dateIdx === undefined || idIdx === undefined) return null;
+
+  return rows.flatMap((row) => {
+    const cells = row?.c || [];
+    const tanggal = getGvizDateText(cells[dateIdx]);
+    const idPerjalanan = getGvizCellText(cells[idIdx]);
+    if (!tanggal || !idPerjalanan) return [];
+    return [{ tanggal, idPerjalanan }];
+  });
+}
+
+async function fetchSpreadsheetTable(sheetId: string, gid: string): Promise<GvizTable | null> {
   const url =
-    `https://docs.google.com/spreadsheets/d/${PPA_DATABASE_SHEET_ID}/gviz/tq` +
-    `?tqx=out:json&gid=${PPA_DATABASE_GID}&t=${Date.now()}`;
+    `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq` +
+    `?tqx=out:json&gid=${gid}&t=${Date.now()}`;
   try {
     const res = await fetchWithTimeout(url, undefined, 12000);
     if (!res.ok) return null;
     const g = parseGvizJson(await res.text());
     if (!g || g.status === 'error' || !g.table) return null;
-
-    const cols = g.table.cols || [];
-    const rows = g.table.rows || [];
-    const indices: Record<string, number> = {};
-    for (let i = 0; i < cols.length; i++) {
-      const label = String(cols[i]?.label || cols[i]?.id || '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '');
-      if (label) indices[label] = i;
-    }
-
-    const dateIdx = indices.TANGGAL;
-    const idIdx = indices.IDPERJALANAN;
-    const posIdx = indices.POS;
-    const arahIdx = indices.ARAH;
-    if (
-      dateIdx === undefined ||
-      idIdx === undefined ||
-      posIdx === undefined ||
-      arahIdx === undefined
-    ) {
-      return null;
-    }
-
-    return rows.flatMap((row) => {
-      const cells = row?.c || [];
-      const tanggal = normalizeSpreadsheetDate(getGvizCellText(cells[dateIdx]));
-      const idPerjalanan = getGvizCellText(cells[idIdx]);
-      const pos = getGvizCellText(cells[posIdx]);
-      const arah = getGvizCellText(cells[arahIdx]);
-      if (!tanggal || !idPerjalanan || !pos || !arah) return [];
-      return [{ tanggal, idPerjalanan, pos, arah }];
-    });
+    return g.table;
   } catch {
     return null;
   }
