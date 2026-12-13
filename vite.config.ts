@@ -7,7 +7,10 @@ import {VitePWA} from 'vite-plugin-pwa';
 import {handleGeminiApiRequest} from './server/geminiService.ts';
 
 export default defineConfig(() => {
+  const base = process.env.VITE_PREVIEW_BASE || '/';
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
@@ -29,7 +32,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
-          id: '/',
+          id: base,
           name: 'TEMAN ANTENG - Teknologi Manajemen Transjateng',
           short_name: 'TEMAN ANTENG',
           description: 'Aplikasi operasional lapangan BRT Trans Jateng untuk petugas Timer, PPA, Pramujasa, Kasir, dan Lost & Found.',
@@ -37,23 +40,23 @@ export default defineConfig(() => {
           background_color: '#ffffff',
           display: 'standalone',
           orientation: 'portrait',
-          start_url: '/',
-          scope: '/',
+          start_url: base,
+          scope: base,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
