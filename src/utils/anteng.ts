@@ -2627,6 +2627,7 @@ export async function fetchMasterNoUrutHarian(): Promise<MasterUrutItem[]> {
           noUrut,
           terminalAwal,
           terminalAkhir,
+          arah: getVal(cells, 'ARAH') || getVal(cells, 'ARAH_PERJALANAN') || undefined,
           koridor,
           idArmada: armadaRaw,
           rit: ritRaw.startsWith('R') ? ritRaw : `R${pad2(ritRaw)}`,

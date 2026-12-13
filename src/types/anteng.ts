@@ -339,6 +339,7 @@ export interface MasterUrutItem {
   noUrut: number;
   terminalAwal: string;
   terminalAkhir?: string;
+  arah?: string;
   koridor: string;
   idArmada: string;
   rit: string;
