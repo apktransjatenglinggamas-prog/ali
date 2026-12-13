@@ -178,6 +178,13 @@ export interface PpaRecord {
   halteTitikGanti?: string;
 }
 
+export interface PpaStatusRecord {
+  tanggal: string;
+  idPerjalanan: string;
+  pos: string;
+  arah: string;
+}
+
 export type KategoriKey = 'umum' | 'buruh' | 'pelajar' | 'lansia' | 'disabilitas' | 'veteran';
 export type KategoriCounts = Record<KategoriKey, number>;
 

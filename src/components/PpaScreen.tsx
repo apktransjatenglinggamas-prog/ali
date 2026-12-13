@@ -11,6 +11,7 @@ import {
   OperasionalMap,
   OperasionalRecord,
   PpaRecord,
+  PpaStatusRecord,
   TimerLookupData,
   TimerRecord,
   ToastType,
@@ -38,6 +39,7 @@ import {
   normalisasiJamHHMM,
   pad2,
   postAppsScriptJson,
+  fetchPpaStatusRecords,
   resolveNextLockedQueueSlot,
   tglHariIni,
   tulisStorage,
@@ -167,6 +169,8 @@ export function PpaScreen({
   const [manualOverrideSlot, setManualOverrideSlot] = useState<MasterUrutItem | null>(null);
   const [isLbcActive, setIsLbcActive] = useState(false);
   const [showOverrideModal, setShowOverrideModal] = useState(false);
+  const [ppaStatusRecords, setPpaStatusRecords] = useState<PpaStatusRecord[] | null>(null);
+  const [loadingPpaStatus, setLoadingPpaStatus] = useState(false);
   const [justSavedSlot, setJustSavedSlot] = useState<{ lb: string; rit: string; idPerj: string } | null>(null);
   const [lb, setLb] = useState('LB01');
   const [rit, setRit] = useState('R01');
@@ -191,6 +195,22 @@ export function PpaScreen({
   const [showRiwayat, setShowRiwayat] = useState(false);
   const [lastWaMsg, setLastWaMsg] = useState('');
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!showOverrideModal) return;
+    let cancelled = false;
+    setPpaStatusRecords(null);
+    setLoadingPpaStatus(true);
+    void fetchPpaStatusRecords().then((records) => {
+      if (!cancelled) {
+        setPpaStatusRecords(records);
+        setLoadingPpaStatus(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showOverrideModal]);
 
   const idPerjalanan = useMemo(
     () =>
@@ -1434,6 +1454,9 @@ export function PpaScreen({
         effectiveQueue={effectiveUrutList}
         isSlotDone={isSlotDoneForPpa}
         dataPramujasaDb={dataPramujasaDb}
+        ppaContext={{ koridor, pos, arah: arahAktif }}
+        ppaRecords={ppaStatusRecords}
+        ppaRecordsLoading={loadingPpaStatus}
         onSelectSlot={(slot) => {
           setManualOverrideSlot(slot);
           setIsLbcActive(false);
