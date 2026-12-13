@@ -32,11 +32,13 @@ import {
   findOperasionalRecord,
   getAppsScriptJson,
   getRitsForShift,
+  hitungSelisihMenit,
   handleLogoutAbsensi,
   hasSavedIdPerjalanan,
   jamSekarangHHMM,
   markSavedIdPerjalanan,
   normalKunciJS,
+  normalisasiJamHHMM,
   normalizePramRecord,
   postAppsScriptJson,
   resolvePramujasaManifestAssignment,
@@ -743,15 +745,12 @@ export function PramujasaScreen({
 
     const ringkasRit = hitungRingkasanLokal(currentRiw);
 
-    // Gunakan Pramudi yang dipilih di Box Pramudi; fallback ke lookup Timer jika kosong
-    let namaPramudiFinal = selectedPramudi?.nama || '';
-    if (!namaPramudiFinal) {
-      const tmJson = await getAppsScriptJson<TimerLookupData>(
-        `${API_TIMER}?idPerjalanan=${encodeURIComponent(idPerjalanan)}&t=${Date.now()}`,
-        4000
-      );
-      if (tmJson?.pramudi) namaPramudiFinal = tmJson.pramudi;
-    }
+    const timerRecord = await getAppsScriptJson<TimerLookupData>(
+      `${API_TIMER}?idPerjalanan=${encodeURIComponent(idPerjalanan)}&t=${Date.now()}`,
+      4000
+    );
+    const namaPramudiFinal = selectedPramudi?.nama || timerRecord?.pramudi || '';
+    const jamBerangkatTimer = normalisasiJamHHMM(timerRecord?.aktual);
 
     const globalRow = {
       ID_PRAMUJASA_TRANSAKSI: idPramTransaksi,
@@ -817,6 +816,10 @@ export function PramujasaScreen({
       }) || unsentItems[unsentItems.length - 1];
     const turunHalteAkhir = halteAkhirItem ? halteAkhirItem.penumpangTurun || 0 : 0;
     const jamTibaAkhir = (halteAkhirItem?.jamTiba || halteAkhirItem?.waktuKirim || jam).replace(':', '.');
+    const waktuTempuhMenit = jamBerangkatTimer
+      ? hitungSelisihMenit(jamBerangkatTimer, jamTibaAkhir)
+      : null;
+    const waktuTempuh = waktuTempuhMenit === null ? 'Tidak tersedia' : `${waktuTempuhMenit} menit`;
 
     const waText =
       `✅ *TEMAN ANTENG - VALIDASI PRAMUJASA*\n` +
@@ -829,6 +832,7 @@ export function PramujasaScreen({
       `Pnp PPT : ${ringkasRit.totalPPTRit || 0}\n` +
       `Total pnp : ${ringkasRit.totalKeseluruhan}\n` +
       `Pnp Turun : ${turunHalteAkhir}\n` +
+      `Waktu tempuh : ${waktuTempuh} (${jamBerangkatTimer || '-'} - ${jamTibaAkhir})\n` +
       `Jam tiba : ${jamTibaAkhir}\n` +
       `Pramujasa : ${petugasNama}\n` +
       `Pramudi : ${namaPramudiFinal}\n` +
