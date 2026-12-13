@@ -145,6 +145,7 @@ export function PpaScreen({
   const [justSavedSlot, setJustSavedSlot] = useState<{ lb: string; rit: string; idPerj: string } | null>(null);
   const [lb, setLb] = useState('LB01');
   const [rit, setRit] = useState('R01');
+  const [arahManual, setArahManual] = useState<'' | 'BP' | 'BK'>('');
   const [statusPerjalanan, setStatusPerjalanan] = useState('NORMAL');
   const [idPerjalananAsal, setIdPerjalananAsal] = useState('');
   const [titikGanti, setTitikGanti] = useState('TERMINAL_AWAL');
@@ -246,6 +247,10 @@ export function PpaScreen({
       setStatusPerjalanan('NORMAL');
     }
   }, [activeSlot, isLbcActive]);
+
+  useEffect(() => {
+    setArahManual('');
+  }, [lb, rit]);
 
   const isSlotDoneForPpa = (slot: MasterUrutItem) => {
     return riwayat.some(
@@ -402,6 +407,7 @@ export function PpaScreen({
   }, [pos]);
 
   const arahAktif = useMemo(() => {
+    if (arahManual) return arahManual;
     const rawArah = String(ritInfo?.arah || '').toUpperCase().trim().replace(/[^A-Z]+/g, '_');
     if (rawArah === 'BP' || rawArah === 'BK_BP') return 'BP';
     if (rawArah === 'BK' || rawArah === 'BP_BK') return 'BK';
@@ -411,7 +417,7 @@ export function PpaScreen({
       if (upAk.includes('BUKATEJA')) return 'BK';
     }
     return arahDariPos;
-  }, [ritInfo, arahDariPos]);
+  }, [arahManual, ritInfo, arahDariPos]);
 
   const arahRuteMaster = useMemo(() => {
     const rawArah = String(ritInfo?.arah || '').toUpperCase().trim().replace(/[^A-Z]+/g, '_');
@@ -1028,17 +1034,24 @@ export function PpaScreen({
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-black text-slate-800">ARAH (MASTER_RIT)</label>
+              <label className="text-xs font-black text-slate-800">ARAH PERJALANAN</label>
               <span className={`inline-flex items-center gap-1 text-xs font-bold ${arahKetemu ? 'text-[#005ea6]' : 'text-red-600'}`}>
-                {arahKetemu ? 'MASTER_RIT' : 'BELUM KETEMU'}
+                {arahManual ? 'PILIHAN MANUAL' : arahKetemu ? 'MASTER_RIT' : 'BELUM KETEMU'}
               </span>
             </div>
-            <input
-              type="text"
-              value={arahLabel}
-              readOnly
-              className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] bg-sky-50 font-mono-num font-black text-center text-slate-900 text-base shadow-xs"
-            />
+            <select
+              value={arahAktif}
+              onChange={(e) =>
+                setArahManual(e.target.value === 'BP' ? 'BP' : e.target.value === 'BK' ? 'BK' : '')
+              }
+              className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] bg-sky-50 font-mono-num font-black text-center text-slate-900 text-base shadow-xs cursor-pointer"
+            >
+              <option value="" disabled>
+                Pilih arah
+              </option>
+              <option value="BP">BP - Arah Bulupitu</option>
+              <option value="BK">BK - Arah Bukateja</option>
+            </select>
             {!arahKetemu && (
               <p className="text-xs mt-1 text-red-600 font-semibold">ARAH tidak ketemu di MASTER_RIT untuk {lb} + {rit}. Cek LB / RIT atau isi MASTER_RIT.</p>
             )}
