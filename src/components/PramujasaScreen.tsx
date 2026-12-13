@@ -30,6 +30,7 @@ import {
   bacaStorage,
   emptyKategoriCounts,
   findOperasionalRecord,
+  fetchWithTimeout,
   getAppsScriptJson,
   getRitsForShift,
   hitungSelisihMenit,
@@ -76,7 +77,11 @@ const fetchJarakMasterKm = async (params: {
   lokasiAkhir: 'BP' | 'BK';
 }): Promise<number | null> => {
   try {
-    const resp = await fetch(`${MASTER_JARAK_GVIZ_URL}&t=${Date.now()}`);
+    const resp = await fetchWithTimeout(
+      `${MASTER_JARAK_GVIZ_URL}&t=${Date.now()}`,
+      undefined,
+      5000
+    );
     if (!resp.ok) return null;
     const rawText = await resp.text();
     const match = rawText.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/);
