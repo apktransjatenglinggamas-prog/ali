@@ -431,6 +431,12 @@ export function PpaScreen({
     return '';
   }, [ritInfo]);
 
+  const arahRuteAktif = arahManual
+    ? arahManual === 'BK'
+      ? 'BP_BK'
+      : 'BK_BP'
+    : arahRuteMaster;
+
   const posSearah = useMemo(() => {
     const sumberPos: MasterPosItem[] =
       masterPos.length > 0
@@ -440,12 +446,12 @@ export function PpaScreen({
             arah: p.value.includes('BP_BK') ? 'BP_BK' : 'BK_BP',
             lokasiPosPpa: p.value,
           }));
-    if (!arahRuteMaster) return sumberPos;
+    if (!arahRuteAktif) return sumberPos;
     const cocok = sumberPos.filter(
-      (item) => String(item.arah || '').toUpperCase().replace(/[^A-Z]+/g, '_') === arahRuteMaster
+      (item) => String(item.arah || '').toUpperCase().replace(/[^A-Z]+/g, '_') === arahRuteAktif
     );
     return cocok.length > 0 ? cocok : sumberPos;
-  }, [masterPos, arahRuteMaster]);
+  }, [masterPos, arahRuteAktif]);
 
   useEffect(() => {
     if (posSearah.length === 0) return;
