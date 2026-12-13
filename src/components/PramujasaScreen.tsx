@@ -30,13 +30,16 @@ import {
   bacaStorage,
   emptyKategoriCounts,
   findOperasionalRecord,
+  fetchWithTimeout,
   getAppsScriptJson,
   getRitsForShift,
+  hitungSelisihMenit,
   handleLogoutAbsensi,
   hasSavedIdPerjalanan,
   jamSekarangHHMM,
   markSavedIdPerjalanan,
   normalKunciJS,
+  normalisasiJamHHMM,
   normalizePramRecord,
   postAppsScriptJson,
   resolvePramujasaManifestAssignment,
@@ -50,6 +53,112 @@ import { ModuleBottomBar } from './ModuleBottomBar';
 import { ModuleCornerDecor, ModuleHeader } from './ModuleHeader';
 import { PengajuanTukarModal } from './PengajuanTukarModal';
 import { WhatsAppShareBox } from './WhatsAppShareBox';
+
+const MASTER_JARAK_GID = '1520186535';
+const MASTER_JARAK_SHEET_ID = '1YV4mBF9uswh2YC5ZLM5aMR_xHS1CzFhFaryTZ-xP8zA';
+const MASTER_JARAK_GVIZ_URL = `https://docs.google.com/spreadsheets/d/${MASTER_JARAK_SHEET_ID}/gviz/tq?tqx=out:json&gid=${MASTER_JARAK_GID}`;
+
+const parseJarakKm = (raw: unknown): number | null => {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
+  const normalized = String(raw ?? '')
+    .trim()
+    .replace(',', '.');
+  const num = Number(normalized);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+const fetchJarakMasterKm = async (params: {
+  koridor: string;
+  armada: string;
+  rit: string;
+  lokasiAwal: 'BP' | 'BK';
+  lokasiAkhir: 'BP' | 'BK';
+}): Promise<number | null> => {
+  try {
+    const resp = await fetchWithTimeout(
+      `${MASTER_JARAK_GVIZ_URL}&t=${Date.now()}`,
+      undefined,
+      5000
+    );
+    if (!resp.ok) return null;
+    const rawText = await resp.text();
+    const match = rawText.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/);
+    if (!match) return null;
+
+    const parsed = JSON.parse(match[1]) as {
+      table?: {
+        cols?: Array<{ label?: string; id?: string }>;
+        rows?: Array<{ c?: Array<{ v?: unknown; f?: unknown }> | null }>;
+      };
+    };
+
+    const cols = parsed.table?.cols || [];
+    const rows = parsed.table?.rows || [];
+    if (rows.length === 0) return null;
+
+    const colIndex = new Map<string, number>();
+    cols.forEach((c, idx) => {
+      const key = String(c.label || c.id || '')
+        .toUpperCase()
+        .trim();
+      if (key) colIndex.set(key, idx);
+    });
+
+    const getCell = (cells: Array<{ v?: unknown; f?: unknown }> | null | undefined, colName: string) => {
+      const idx = colIndex.get(colName);
+      if (idx === undefined || !cells || !cells[idx]) return '';
+      const cell = cells[idx];
+      return String(cell.f ?? cell.v ?? '').trim();
+    };
+
+    const korUp = params.koridor.toUpperCase().trim();
+    const armUp = params.armada.toUpperCase().trim();
+    const ritUp = params.rit.toUpperCase().trim();
+    const awalUp = params.lokasiAwal.toUpperCase().trim();
+    const akhirUp = params.lokasiAkhir.toUpperCase().trim();
+
+    let fallbackByRoute: number | null = null;
+
+    for (const row of rows) {
+      const cells = row.c;
+      if (!cells) continue;
+
+      const statusVal = getCell(cells, 'STATUS').toUpperCase();
+      if (statusVal && statusVal !== 'AKTIF') continue;
+
+      const rowKor = getCell(cells, 'ID_KORIDOR').toUpperCase();
+      const rowArm = getCell(cells, 'ID_ARMADA').toUpperCase();
+      const rowRit = getCell(cells, 'ID_RIT').toUpperCase();
+      const rowAwal = getCell(cells, 'LOKASI_AWAL').toUpperCase();
+      const rowAkhir = getCell(cells, 'LOKASI_AKHIR').toUpperCase();
+      const jarakVal = parseJarakKm(
+        cells[colIndex.get('JARAK_KM') ?? -1]?.v ?? getCell(cells, 'JARAK_KM')
+      );
+
+      if (jarakVal === null) continue;
+      if (korUp && rowKor && rowKor !== korUp) continue;
+
+      const matchAwal = !awalUp || rowAwal === awalUp;
+      const matchAkhir = !akhirUp || rowAkhir === akhirUp;
+      const matchArm = !armUp || rowArm === armUp;
+      const matchRit = !ritUp || rowRit === ritUp;
+
+      if (matchArm && matchRit && matchAwal && matchAkhir) {
+        return jarakVal;
+      }
+
+      if (fallbackByRoute === null && matchAwal && matchAkhir) {
+        fallbackByRoute = jarakVal;
+      }
+    }
+
+    return fallbackByRoute;
+  } catch {
+    return null;
+  }
+};
 
 interface PramujasaScreenProps {
   petugasNama: string;
@@ -316,13 +425,6 @@ export function PramujasaScreen({
     }
   }, [koridor, lb, rit, jamManual]);
 
-  // ===== Helper 4 jenis (Tunai, Non-Tunai, Manual, PPT) =====
-  // normalizePramRecord() lama hanya kenal Tunai/Non-Tunai, jadi Manual &
-  // PPT per kategori dibaca dari field manual/ppt di record (ditambah
-  // saat simpan). Kalau record lama belum punya, dianggap 0.
-  // Total PPT memakai jumlah PPT per kategori; kalau itu 0 tapi record
-  // lama masih punya penumpangPPT total, total lama itu dipakai sebagai
-  // fallback supaya total lama tidak hilang.
   const toNum = (v: unknown): number => Math.max(0, parseInt(String(v ?? ''), 10) || 0);
   const catFrom = (src: unknown): KategoriCounts => {
     const out = emptyKategoriCounts();
@@ -396,26 +498,18 @@ export function PramujasaScreen({
     }
     return {
       subTunai, subNonTunai, subManual, subPPT,
-      // PPT TIDAK masuk Total Naik. Total Naik = Tunai + Non-Tunai + Manual.
       total: subTunai + subNonTunai + subManual,
     };
   }, [tunaiInputs, nonTunaiInputs, manualInputs, pptInputs]);
 
-  // Akumulasi selama 1 Rit (data tersimpan di rit ini)
   const ringkasRitTersimpan = useMemo(
     () => hitungRingkasanLokal(riwayat),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [riwayat, idPerjalanan]
   );
 
-  // REKAP 1 SHIFT: total gabungan semua rit dalam 1 shift
-  // Bisa dilihat walau baru jalan 1, 2, atau 3 rit - totalnya nambah live
-  // Shift 1 = R01-R04, Shift 2 = R05-R08
-  // UPGRADE dari file _2: ditambah totalTransit & totalPPT + perRit transit/ppt
   const [showLmb, setShowLmb] = useState(false);
 
-  // Data LMB: Filter riwayat persis 1 rit aktif (idPerjalanan)
-  // dan hanya halte yang bertransaksi (adaTransaksi)
   const lmbData = useMemo(() => {
     const listRaw = riwayat.filter((d) => {
       if (!d) return false;
@@ -423,7 +517,6 @@ export function PramujasaScreen({
       return true;
     });
 
-    // Filter hanya halte yang punya transaksi (adaTransaksi)
     const filteredHalte: Array<PramujasaRecord & { norm: ReturnType<typeof normPramLocal> }> = [];
     let totalNaik = 0, totalTurun = 0, totalTransit = 0, totalPPT = 0;
     const catTotalTunai = emptyKategoriCounts();
@@ -473,7 +566,6 @@ export function PramujasaScreen({
     };
   }, [riwayat, idPerjalanan]);
 
-  // Transaksi sementara per halte (SEMENTARA / GAGAL_KIRIM) untuk rit aktif / hari ini
   const transaksiSementaraPerHalte = useMemo(
     () =>
       riwayat.filter(
@@ -589,7 +681,6 @@ export function PramujasaScreen({
       titikGanti: tampilPanelCadangan ? titikGanti : '',
       halteTitikGanti: tampilPanelCadangan ? halteTitikGanti : '',
     } as PramujasaRecord;
-    // Manual & PPT per kategori (field tambahan; dibaca normPramLocal).
     (itemBaru as unknown as Record<string, unknown>).manual = { ...manualInputs };
     (itemBaru as unknown as Record<string, unknown>).ppt = { ...pptInputs };
     (itemBaru as unknown as Record<string, unknown>).totalManual = subtotalHalte.subManual;
@@ -743,15 +834,12 @@ export function PramujasaScreen({
 
     const ringkasRit = hitungRingkasanLokal(currentRiw);
 
-    // Gunakan Pramudi yang dipilih di Box Pramudi; fallback ke lookup Timer jika kosong
-    let namaPramudiFinal = selectedPramudi?.nama || '';
-    if (!namaPramudiFinal) {
-      const tmJson = await getAppsScriptJson<TimerLookupData>(
-        `${API_TIMER}?idPerjalanan=${encodeURIComponent(idPerjalanan)}&t=${Date.now()}`,
-        4000
-      );
-      if (tmJson?.pramudi) namaPramudiFinal = tmJson.pramudi;
-    }
+    const timerRecord = await getAppsScriptJson<TimerLookupData>(
+      `${API_TIMER}?idPerjalanan=${encodeURIComponent(idPerjalanan)}&t=${Date.now()}`,
+      4000
+    );
+    const namaPramudiFinal = selectedPramudi?.nama || timerRecord?.pramudi || '';
+    const jamBerangkatTimer = normalisasiJamHHMM(timerRecord?.aktual);
 
     const globalRow = {
       ID_PRAMUJASA_TRANSAKSI: idPramTransaksi,
@@ -817,6 +905,28 @@ export function PramujasaScreen({
       }) || unsentItems[unsentItems.length - 1];
     const turunHalteAkhir = halteAkhirItem ? halteAkhirItem.penumpangTurun || 0 : 0;
     const jamTibaAkhir = (halteAkhirItem?.jamTiba || halteAkhirItem?.waktuKirim || jam).replace(':', '.');
+    const waktuTempuhMenit = jamBerangkatTimer
+      ? hitungSelisihMenit(jamBerangkatTimer, jamTibaAkhir)
+      : null;
+    const waktuTempuh = waktuTempuhMenit === null ? 'Tidak tersedia' : `${waktuTempuhMenit} menit`;
+
+    const armadaJarak =
+      isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim().toUpperCase() : lb.toUpperCase();
+    const lokasiAkhirKode: 'BP' | 'BK' = lokasiTiba.toUpperCase().includes('BULUPITU') ? 'BP' : 'BK';
+    const lokasiAwalKode: 'BP' | 'BK' = lokasiAkhirKode === 'BP' ? 'BK' : 'BP';
+
+    const jarakKm = await fetchJarakMasterKm({
+      koridor,
+      armada: armadaJarak,
+      rit,
+      lokasiAwal: lokasiAwalKode,
+      lokasiAkhir: lokasiAkhirKode,
+    });
+
+    const kecepatanRataRata =
+      waktuTempuhMenit !== null && waktuTempuhMenit > 0 && jarakKm !== null
+        ? `${((jarakKm * 60) / waktuTempuhMenit).toFixed(1).replace('.', ',')} km/jam`
+        : 'Tidak tersedia';
 
     const waText =
       `✅ *TEMAN ANTENG - VALIDASI PRAMUJASA*\n` +
@@ -829,6 +939,8 @@ export function PramujasaScreen({
       `Pnp PPT : ${ringkasRit.totalPPTRit || 0}\n` +
       `Total pnp : ${ringkasRit.totalKeseluruhan}\n` +
       `Pnp Turun : ${turunHalteAkhir}\n` +
+      `Waktu tempuh : ${waktuTempuh} (${jamBerangkatTimer || '-'} - ${jamTibaAkhir})\n` +
+      `Kecepatan rata-rata : ${kecepatanRataRata}\n` +
       `Jam tiba : ${jamTibaAkhir}\n` +
       `Pramujasa : ${petugasNama}\n` +
       `Pramudi : ${namaPramudiFinal}\n` +
@@ -900,14 +1012,6 @@ export function PramujasaScreen({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Render 1 blok jenis: TOMBOL judul (Lihat/Sembunyikan) + 6 kategori di bawahnya.
-  // Kalau blok tertutup, hanya tombol + subtotal yang kelihatan — halaman jadi pendek.
-  // PERBAIKAN LEBAR (input meluber di HP):
-  // - Baris kategori pakai grid 2 kolom terkunci [label 92px | input 1fr],
-  //   bukan flex + flex-1 (flex-1 tanpa min-w-0 tidak mau mengecil).
-  // - Input wajib min-w-0 + w-full + box-border supaya tidak pernah
-  //   lebih lebar dari kolomnya. Label di-truncate supaya tidak mendorong.
-  // - Kartu blok dikunci overflow-hidden + min-w-0.
   const renderBlokJenis = (
     jenis: 'tunai' | 'nonTunai' | 'manual' | 'ppt',
     judul: string,

@@ -178,6 +178,18 @@ export interface PpaRecord {
   halteTitikGanti?: string;
 }
 
+export interface PpaStatusRecord {
+  tanggal: string;
+  idPerjalanan: string;
+  pos: string;
+  arah: string;
+}
+
+export interface TimerStatusRecord {
+  tanggal: string;
+  idPerjalanan: string;
+}
+
 export type KategoriKey = 'umum' | 'buruh' | 'pelajar' | 'lansia' | 'disabilitas' | 'veteran';
 export type KategoriCounts = Record<KategoriKey, number>;
 
@@ -339,6 +351,7 @@ export interface MasterUrutItem {
   noUrut: number;
   terminalAwal: string;
   terminalAkhir?: string;
+  arah?: string;
   koridor: string;
   idArmada: string;
   rit: string;

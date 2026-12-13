@@ -9,7 +9,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { DataPramujasaDbItem, MasterUrutItem } from '../types/anteng';
+import {
+  DataPramujasaDbItem,
+  MasterUrutItem,
+  PpaStatusRecord,
+  TimerStatusRecord,
+} from '../types/anteng';
 
 interface UrutOverrideModalProps {
   isOpen: boolean;
@@ -22,6 +27,12 @@ interface UrutOverrideModalProps {
   effectiveQueue: MasterUrutItem[];
   isSlotDone: (slot: MasterUrutItem) => boolean;
   dataPramujasaDb?: Record<string, DataPramujasaDbItem>;
+  ppaContext?: { koridor: string; pos: string; arah: string };
+  ppaRecords?: PpaStatusRecord[] | null;
+  ppaRecordsLoading?: boolean;
+  timerContext?: { koridor: string };
+  timerRecords?: TimerStatusRecord[] | null;
+  timerRecordsLoading?: boolean;
   onSelectSlot: (slot: MasterUrutItem) => void;
   onToggleLbc: (active: boolean) => void;
   onResetToAuto: () => void;
@@ -29,6 +40,16 @@ interface UrutOverrideModalProps {
 }
 
 const RIT_LIST = ['SEMUA', 'R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08'];
+
+function arahPpaSesuai(arah: string, target: string): boolean {
+  const raw = arah.toUpperCase().replace(/[^A-Z]+/g, '_');
+  const normalized = raw.includes('BK_BP') || raw.includes('BULUPITU')
+    ? 'BP'
+    : raw.includes('BP_BK') || raw.includes('BUKATEJA')
+    ? 'BK'
+    : raw;
+  return normalized === target.toUpperCase();
+}
 
 export function UrutOverrideModal({
   isOpen,
@@ -41,6 +62,12 @@ export function UrutOverrideModal({
   effectiveQueue,
   isSlotDone,
   dataPramujasaDb = {},
+  ppaContext,
+  ppaRecords = null,
+  ppaRecordsLoading = false,
+  timerContext,
+  timerRecords = null,
+  timerRecordsLoading = false,
   onSelectSlot,
   onToggleLbc,
   onResetToAuto,
@@ -48,6 +75,10 @@ export function UrutOverrideModal({
 }: UrutOverrideModalProps) {
   const [selectedRitFilter, setSelectedRitFilter] = useState('SEMUA');
   const [searchQuery, setSearchQuery] = useState('');
+  const tripContext = ppaContext || timerContext;
+  const databaseRecordsLoading = ppaContext ? ppaRecordsLoading : timerRecordsLoading;
+  const databaseRecords = ppaContext ? ppaRecords : timerRecords;
+  const databaseLabel = ppaContext ? 'DATA_PPA' : 'DATA_TIMER';
 
   const filteredQueue = useMemo(() => {
     return effectiveQueue.filter((item) => {
@@ -224,12 +255,22 @@ export function UrutOverrideModal({
                 <p className="text-xs text-slate-500">
                   Pilih bus dari daftar jika terjadi loncatan urutan kedatangan di lapangan.
                 </p>
-                {countPramujasaInput > 0 && (
+                {!tripContext && countPramujasaInput > 0 && (
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 whitespace-nowrap">
                     {countPramujasaInput} tercatat di DATA_PRAMUJASA
                   </span>
                 )}
               </div>
+              {tripContext && !databaseRecordsLoading && databaseRecords === null && (
+                <p className="text-[11px] font-bold text-amber-800" role="status">
+                  Status {databaseLabel} belum dapat dimuat; status input tidak dapat dipastikan.
+                </p>
+              )}
+              {tripContext && databaseRecordsLoading && (
+                <p className="text-[11px] font-semibold text-slate-500" role="status">
+                  Memuat status {databaseLabel}...
+                </p>
+              )}
             </div>
 
             {/* Filter Quick Pills */}
@@ -273,7 +314,28 @@ export function UrutOverrideModal({
                   const keyCombo = `${item.idArmada.toUpperCase()}|${item.rit.toUpperCase()}`;
                   const keyTgl = tanggal ? `${tanggal}|${keyCombo}` : '';
                   const pramItem = dataPramujasaDb[keyCombo] || (keyTgl ? dataPramujasaDb[keyTgl] : undefined);
-                  const isDone = Boolean(pramItem);
+                  const idPerjalanan = tripContext
+                    ? `${tripContext.koridor}-${item.idArmada}${item.rit}${(tanggal || '').replace(/-/g, '')}`
+                    : '';
+                  const ppaRecord = ppaContext
+                    ? ppaRecords?.find(
+                        (record) =>
+                          record.tanggal === tanggal &&
+                          record.idPerjalanan.trim().toUpperCase() === idPerjalanan.toUpperCase() &&
+                          record.pos.trim().toUpperCase() === ppaContext.pos.trim().toUpperCase() &&
+                          arahPpaSesuai(record.arah, ppaContext.arah)
+                      )
+                    : undefined;
+                  const timerRecord = timerContext
+                    ? timerRecords?.find(
+                        (record) =>
+                          record.tanggal === tanggal &&
+                          record.idPerjalanan.trim().toUpperCase() === idPerjalanan.toUpperCase()
+                      )
+                    : undefined;
+                  const isDone = tripContext
+                    ? Boolean(ppaContext ? ppaRecord : timerRecord)
+                    : Boolean(pramItem);
 
                   const isCurrent =
                     item.idArmada === activeSlot.idArmada && item.rit === activeSlot.rit;
@@ -320,6 +382,11 @@ export function UrutOverrideModal({
                             <Clock className="w-3 h-3 text-slate-400" />
                             <span>Jadwal: {item.jamJadwal || '-'}</span>
                           </div>
+                          {tripContext && (
+                            <div className="text-[10px] font-mono text-slate-600 break-all">
+                              ID_PERJALANAN: {idPerjalanan}
+                            </div>
+                          )}
                           {isDone && pramItem?.petugas && (
                             <div className="text-[10px] text-teal-700 font-bold">
                               Petugas: {pramItem.petugas}
@@ -329,19 +396,29 @@ export function UrutOverrideModal({
                       </div>
 
                       <div className="flex flex-col items-end gap-1">
-                        {isCurrent ? (
+                        {isCurrent && (
                           <span className="text-[10px] font-black px-2 py-1 rounded-md bg-[#005ea6] text-white">
                             Dipilih
                           </span>
-                        ) : isDone ? (
+                        )}
+                        {isDone ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-md bg-teal-100 text-teal-900 border border-teal-300">
-                            <CheckCircle2 className="w-3 h-3 text-teal-600" /> Sudah Input (DATABASE)
+                            <CheckCircle2 className="w-3 h-3 text-teal-600" />{' '}
+                            {tripContext ? `Sudah diinput (${databaseLabel})` : 'Sudah Input (DATABASE)'}
                           </span>
-                        ) : (
+                        ) : tripContext && databaseRecords !== null ? (
+                          <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-slate-100 text-slate-700">
+                            Belum diinput
+                          </span>
+                        ) : tripContext ? (
+                          <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-amber-50 text-amber-800">
+                            Status belum diketahui
+                          </span>
+                        ) : !isCurrent ? (
                           <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">
                             Pilih Ini
                           </span>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   );
