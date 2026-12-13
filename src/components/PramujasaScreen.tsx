@@ -285,7 +285,6 @@ export function PramujasaScreen({
   const [showRiwayat, setShowRiwayat] = useState(false);
   const [lastWaMsg, setLastWaMsg] = useState('');
   const [sending, setSending] = useState(false);
-  const [errorTotal, setErrorTotal] = useState<{ pnp: number; turun: number } | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
   // === BARU: lipat/buka tiap blok jenis (biar halaman pendek di HP) ===
@@ -730,7 +729,6 @@ export function PramujasaScreen({
     }
 
     let currentRiw = bacaStorage<PramujasaRecord>(STORAGE_PRAM_KEY);
-    setErrorTotal(null);
 
     if (
       currentRiw.some((r) => r.idPerjalanan === idPerjalanan && r.status === 'TERVALIDASI') ||
@@ -973,6 +971,7 @@ export function PramujasaScreen({
         );
         tulisStorage(STORAGE_PRAM_KEY, updated);
         setRiwayat(updated);
+        setLastWaMsg(waText);
         showToast(res.error || 'ID_PERJALANAN SUDAH ADA di database Pramujasa.', 'err');
         return;
       }
@@ -987,6 +986,7 @@ export function PramujasaScreen({
         );
         tulisStorage(STORAGE_PRAM_KEY, updated);
         setRiwayat(updated);
+        setLastWaMsg(waText);
         showToast(
           res.networkError
             ? 'Gagal terhubung ke server. Data tersimpan di transaksi sementara (GAGAL_KIRIM) dan siap dikirim ulang.'
@@ -1677,25 +1677,6 @@ export function PramujasaScreen({
                     );
                   })
                 )}
-              </div>
-            )}
-
-            {errorTotal && (
-              <div className="rounded-2xl border-2 border-red-400 bg-red-50 p-4 space-y-2 text-red-900">
-                <p className="font-extrabold text-sm">TOTAL TIDAK SAMA</p>
-                <p className="text-xs font-extrabold font-mono-num">
-                  Total PNP 1 rit: {errorTotal.pnp} | Total Turun 1 rit: {errorTotal.turun} | Selisih: {errorTotal.turun - errorTotal.pnp}
-                </p>
-                <p className="text-xs font-semibold">
-                  Perbaiki data terlebih dahulu: samakan Total Turun dengan Total PNP (termasuk PPT).
-                </p>
-                <button
-                  type="button"
-                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer"
-                >
-                  PERBAIKI DATA
-                </button>
               </div>
             )}
 
