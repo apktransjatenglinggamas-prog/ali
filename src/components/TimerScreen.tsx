@@ -1089,23 +1089,28 @@ export function TimerScreen({
 
           {/* No Lambung & Rit Terkunci (Tanpa Dropdown) */}
           <div className="rounded-2xl border-2 border-[#005ea6] bg-blue-50/50 p-3 sm:p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-1.5">
               <span className="text-xs font-black text-[#005ea6] uppercase tracking-wider flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" /> Armada & Rit (Terkunci Otomatis)
               </span>
-              {manualOverrideSlot ? (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">
-                  OVERRIDE MANUAL
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#005ea6] text-white">
+                  {terminalTimer === 'BUKATEJA' ? 'ARAH BULUPITU (BP)' : 'ARAH BUKATEJA (BK)'}
                 </span>
-              ) : isCadangan ? (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-600 text-white">
-                  CADANGAN LBC01
-                </span>
-              ) : (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white flex items-center gap-1">
-                  <Zap className="w-3 h-3" /> OTOMATIS URUTAN #{activeSlot.noUrut || 1}
-                </span>
-              )}
+                {manualOverrideSlot ? (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">
+                    OVERRIDE MANUAL
+                  </span>
+                ) : isCadangan ? (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-600 text-white">
+                    CADANGAN LBC01
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white flex items-center gap-1">
+                    <Zap className="w-3 h-3" /> OTOMATIS URUTAN #{activeSlot.noUrut || 1}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">

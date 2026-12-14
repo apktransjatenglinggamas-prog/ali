@@ -29,6 +29,7 @@ import {
   getAppsScriptJson,
   getDefaultUrutHarian,
   getMissingSequence,
+  getTerminalAkhirFromMasterRit,
   handleLogoutAbsensi,
   hitungSelisihMenit,
   jamKeMenit,
@@ -145,7 +146,16 @@ export function PpaScreen({
   const [justSavedSlot, setJustSavedSlot] = useState<{ lb: string; rit: string; idPerj: string } | null>(null);
   const [lb, setLb] = useState('LB01');
   const [rit, setRit] = useState('R01');
-  const [arahManual, setArahManual] = useState<'' | 'BP' | 'BK'>('');
+  const [arahPerjalanan, setArahPerjalanan] = useState<'BP' | 'BK'>(() => {
+    try {
+      const saved = localStorage.getItem('anteng_ppa_arah');
+      if (saved === 'BP' || saved === 'BK') return saved;
+    } catch {
+      // ignore
+    }
+    const up = String(LIST_POS_PPA[0].value || '').toUpperCase();
+    return up.includes('BP_BK') || up.endsWith('_BK') ? 'BK' : 'BP';
+  });
   const [statusPerjalanan, setStatusPerjalanan] = useState('NORMAL');
   const [idPerjalananAsal, setIdPerjalananAsal] = useState('');
   const [titikGanti, setTitikGanti] = useState('TERMINAL_AWAL');
@@ -168,6 +178,31 @@ export function PpaScreen({
   const [lastWaMsg, setLastWaMsg] = useState('');
   const [sending, setSending] = useState(false);
 
+  const getSlotArah = useCallback(
+    (item: MasterUrutItem): 'BP' | 'BK' => {
+      if (item.terminalAkhir) {
+        const up = item.terminalAkhir.toUpperCase();
+        if (up.includes('BUKATEJA')) return 'BK';
+        if (up.includes('BULUPITU')) return 'BP';
+      }
+      if (item.terminalAwal) {
+        const up = item.terminalAwal.toUpperCase();
+        if (up.includes('BUKATEJA')) return 'BP';
+        if (up.includes('BULUPITU')) return 'BK';
+      }
+      const nk = `${item.idArmada}-${item.rit}`;
+      const info = masterRit?.[nk] || masterRit?.[item.rit];
+      if (info?.arah) {
+        const raw = String(info.arah).toUpperCase().trim().replace(/[^A-Z]+/g, '_');
+        if (raw === 'BP' || raw === 'BK_BP') return 'BP';
+        if (raw === 'BK' || raw === 'BP_BK') return 'BK';
+      }
+      const akhir = getTerminalAkhirFromMasterRit(item.idArmada, item.rit);
+      return akhir === 'BUKATEJA' ? 'BK' : 'BP';
+    },
+    [masterRit]
+  );
+
   const idPerjalanan = useMemo(
     () =>
       isCadangan && idPerjalananAsal.trim()
@@ -177,34 +212,38 @@ export function PpaScreen({
   );
 
   const targetTerminalPpa = useMemo(() => {
-    const up = String(pos || '').toUpperCase();
-    if (up.includes('BK_BP') || up.endsWith('_BP')) return 'BUKATEJA';
-    if (up.includes('BP_BK') || up.endsWith('_BK')) return 'BULUPITU';
-    return 'BUKATEJA';
-  }, [pos]);
+    return arahPerjalanan === 'BK' ? 'BULUPITU' : 'BUKATEJA';
+  }, [arahPerjalanan]);
 
   const effectiveUrutList = useMemo<MasterUrutItem[]>(() => {
     const base =
       masterUrutHarian && masterUrutHarian.length > 0
         ? masterUrutHarian
         : getDefaultUrutHarian('REGULER');
-    return base.filter(
-      (item) =>
-        item.terminalAwal?.toUpperCase().trim() === targetTerminalPpa &&
-        (!item.status || item.status.toUpperCase().trim() === 'AKTIF')
-    );
-  }, [masterUrutHarian, targetTerminalPpa]);
+    return base.filter((item) => {
+      if (item.status && item.status.toUpperCase().trim() !== 'AKTIF') return false;
+      if (
+        item.koridor &&
+        koridor &&
+        item.koridor.toUpperCase().trim() !== koridor.toUpperCase().trim()
+      ) {
+        return false;
+      }
+      return getSlotArah(item) === arahPerjalanan;
+    });
+  }, [masterUrutHarian, koridor, arahPerjalanan, getSlotArah]);
 
   const autoResolvedSlot = useMemo<MasterUrutItem | null>(() => {
     return resolveNextLockedQueueSlot({
       queue: effectiveUrutList,
       tanggal,
       koridor,
+      terminalAwal: targetTerminalPpa,
       targetPos: pos,
       doneEntries: riwayat,
       dataPramujasaDb,
     });
-  }, [effectiveUrutList, tanggal, koridor, pos, riwayat, dataPramujasaDb]);
+  }, [effectiveUrutList, tanggal, koridor, targetTerminalPpa, pos, riwayat, dataPramujasaDb]);
 
   const handleInputBusBerikutnya = () => {
     setManualOverrideSlot(null);
@@ -221,18 +260,27 @@ export function PpaScreen({
   };
 
   const activeSlot = useMemo<MasterUrutItem>(() => {
-    if (manualOverrideSlot) return manualOverrideSlot;
+    if (manualOverrideSlot && getSlotArah(manualOverrideSlot) === arahPerjalanan) {
+      return manualOverrideSlot;
+    }
     if (autoResolvedSlot) return autoResolvedSlot;
     return (
       effectiveUrutList[0] || {
         noUrut: 1,
-        idArmada: 'LB01',
+        idArmada: arahPerjalanan === 'BK' ? 'LB08' : 'LB01',
         rit: 'R01',
         terminalAwal: targetTerminalPpa,
-        terminalAkhir: targetTerminalPpa === 'BUKATEJA' ? 'BULUPITU' : 'BUKATEJA',
+        terminalAkhir: arahPerjalanan === 'BK' ? 'BUKATEJA' : 'BULUPITU',
       }
     );
-  }, [manualOverrideSlot, autoResolvedSlot, effectiveUrutList, targetTerminalPpa]);
+  }, [
+    manualOverrideSlot,
+    autoResolvedSlot,
+    effectiveUrutList,
+    arahPerjalanan,
+    targetTerminalPpa,
+    getSlotArah,
+  ]);
 
   useEffect(() => {
     if (isLbcActive) {
@@ -247,10 +295,6 @@ export function PpaScreen({
       setStatusPerjalanan('NORMAL');
     }
   }, [activeSlot, isLbcActive]);
-
-  useEffect(() => {
-    setArahManual('');
-  }, [lb, rit]);
 
   const isSlotDoneForPpa = (slot: MasterUrutItem) => {
     return riwayat.some(
@@ -397,39 +441,10 @@ export function PpaScreen({
     return masterRit?.[kunci] || masterRit?.[rit] || null;
   }, [lb, rit, masterRit]);
 
-  const arahDariPos = useMemo(() => {
-    const up = String(pos || '').toUpperCase();
-    if (up.endsWith('_BK_BP') || up.endsWith('_BP')) return 'BP';
-    if (up.endsWith('_BP_BK') || up.endsWith('_BK')) return 'BK';
-    if (up.includes('BK_BP')) return 'BP';
-    if (up.includes('BP_BK')) return 'BK';
-    return '';
-  }, [pos]);
+  const arahAktif = arahPerjalanan;
+  const arahKetemu = true;
 
-  const arahAktif = useMemo(() => {
-    if (arahManual) return arahManual;
-    const rawArah = String(ritInfo?.arah || '').toUpperCase().trim().replace(/[^A-Z]+/g, '_');
-    if (rawArah === 'BP' || rawArah === 'BK_BP') return 'BP';
-    if (rawArah === 'BK' || rawArah === 'BP_BK') return 'BK';
-    if (ritInfo?.terminalAkhir) {
-      const upAk = String(ritInfo.terminalAkhir).toUpperCase();
-      if (upAk.includes('BULUPITU')) return 'BP';
-      if (upAk.includes('BUKATEJA')) return 'BK';
-    }
-    return arahDariPos;
-  }, [arahManual, ritInfo, arahDariPos]);
-
-  const arahRuteMaster = useMemo(() => {
-    const rawArah = String(ritInfo?.arah || '').toUpperCase().trim().replace(/[^A-Z]+/g, '_');
-    if (rawArah === 'BK_BP' || rawArah === 'BP') return 'BK_BP';
-    if (rawArah === 'BP_BK' || rawArah === 'BK') return 'BP_BK';
-    if (ritInfo?.terminalAkhir) {
-      const upAk = String(ritInfo.terminalAkhir).toUpperCase();
-      if (upAk.includes('BULUPITU')) return 'BK_BP';
-      if (upAk.includes('BUKATEJA')) return 'BP_BK';
-    }
-    return '';
-  }, [ritInfo]);
+  const targetArahCode = arahPerjalanan === 'BK' ? 'BP_BK' : 'BK_BP';
 
   const posSearah = useMemo(() => {
     const sumberPos: MasterPosItem[] =
@@ -440,12 +455,13 @@ export function PpaScreen({
             arah: p.value.includes('BP_BK') ? 'BP_BK' : 'BK_BP',
             lokasiPosPpa: p.value,
           }));
-    if (!arahRuteMaster) return sumberPos;
-    const cocok = sumberPos.filter(
-      (item) => String(item.arah || '').toUpperCase().replace(/[^A-Z]+/g, '_') === arahRuteMaster
-    );
+    const cocok = sumberPos.filter((item) => {
+      const a = String(item.arah || '').toUpperCase().replace(/[^A-Z]+/g, '_');
+      const lok = String(item.lokasiPosPpa || item.pos || '').toUpperCase();
+      return a === targetArahCode || lok.includes(targetArahCode);
+    });
     return cocok.length > 0 ? cocok : sumberPos;
-  }, [masterPos, arahRuteMaster]);
+  }, [masterPos, targetArahCode]);
 
   useEffect(() => {
     if (posSearah.length === 0) return;
@@ -455,7 +471,50 @@ export function PpaScreen({
     setPos((sameBase || posSearah[0]).lokasiPosPpa);
   }, [posSearah, pos]);
 
-  const arahKetemu = Boolean(arahAktif);
+  const handleChangeArah = (newArah: 'BP' | 'BK') => {
+    setArahPerjalanan(newArah);
+    try {
+      localStorage.setItem('anteng_ppa_arah', newArah);
+    } catch {
+      // ignore
+    }
+    setManualOverrideSlot(null);
+    setIsLbcActive(false);
+
+    // Otomatis sinkronkan POS ke arah yang baru
+    const newTargetCode = newArah === 'BK' ? 'BP_BK' : 'BK_BP';
+    const basePos = String(pos || '').split('_')[0].toUpperCase();
+    const allPosList =
+      masterPos.length > 0
+        ? masterPos.map((m) => m.lokasiPosPpa || m.pos)
+        : LIST_POS_PPA.map((l) => l.value);
+    const matchingPos =
+      allPosList.find(
+        (p) =>
+          String(p).toUpperCase().includes(newTargetCode) &&
+          String(p).toUpperCase().includes(basePos)
+      ) || allPosList.find((p) => String(p).toUpperCase().includes(newTargetCode));
+    if (matchingPos) {
+      setPos(matchingPos);
+    }
+  };
+
+  const handleChangePos = (newPos: string) => {
+    setPos(newPos);
+    setManualOverrideSlot(null);
+    setIsLbcActive(false);
+    const up = newPos.toUpperCase();
+    const detectedArah: 'BP' | 'BK' = up.includes('BP_BK') || up.endsWith('_BK') ? 'BK' : 'BP';
+    if (detectedArah !== arahPerjalanan) {
+      setArahPerjalanan(detectedArah);
+      try {
+        localStorage.setItem('anteng_ppa_arah', detectedArah);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const arahLabel = useMemo(() => {
     if (ritInfo?.terminal && ritInfo?.terminalAkhir) {
       return `${arahAktif} (${ritInfo.terminal} \u2192 ${ritInfo.terminalAkhir})`;
@@ -684,7 +743,6 @@ export function PpaScreen({
         item.tanggal === tanggal &&
         item.pos === pos &&
         arahOfRecord(item) === arahAktif &&
-        arahAktif !== '' &&
         item.idPerjalanan !== idPerjalanan &&
         item.status !== 'GAGAL_KIRIM' &&
         item.jamTiba
@@ -726,7 +784,6 @@ export function PpaScreen({
             r.idPerjalanan === idPerjalanan &&
             r.pos === pos &&
             arahOfRecord(r) === arahAktif &&
-            arahAktif !== '' &&
             r.status !== 'GAGAL_KIRIM'
         )
       ),
@@ -740,7 +797,6 @@ export function PpaScreen({
           r.idPerjalanan === idPerjalanan &&
           r.pos === pos &&
           arahOfRecord(r) === arahAktif &&
-          arahAktif !== '' &&
           r.status === 'GAGAL_KIRIM'
       ),
     [riwayat, idPerjalanan, pos, arahAktif]
@@ -855,7 +911,6 @@ export function PpaScreen({
           r.idPerjalanan === idPerjalanan &&
           r.pos === pos &&
           arahOfRecord(r) === arahAktif &&
-          arahAktif !== '' &&
           r.status !== 'GAGAL_KIRIM'
       )
     ) {
@@ -1016,11 +1071,7 @@ export function PpaScreen({
               </label>
               <select
                 value={pos}
-                onChange={(e) => {
-                  setPos(e.target.value);
-                  setManualOverrideSlot(null);
-                  setIsLbcActive(false);
-                }}
+                onChange={(e) => handleChangePos(e.target.value)}
                 className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] font-black text-center bg-white text-slate-900 text-base shadow-xs"
               >
                 {posSearah.map((p) => (
@@ -1035,50 +1086,44 @@ export function PpaScreen({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-black text-slate-800">ARAH PERJALANAN</label>
-              <span className={`inline-flex items-center gap-1 text-xs font-bold ${arahKetemu ? 'text-[#005ea6]' : 'text-red-600'}`}>
-                {arahManual ? 'PILIHAN MANUAL' : arahKetemu ? 'MASTER_RIT' : 'BELUM KETEMU'}
+              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#005ea6]">
+                TERKUNCI KE PANEL ARMADA & RIT
               </span>
             </div>
             <select
-              value={arahAktif}
-              onChange={(e) =>
-                setArahManual(e.target.value === 'BP' ? 'BP' : e.target.value === 'BK' ? 'BK' : '')
-              }
+              value={arahPerjalanan}
+              onChange={(e) => handleChangeArah(e.target.value as 'BP' | 'BK')}
               className="w-full px-3 py-3 rounded-2xl border-2 border-[#005ea6] bg-sky-50 font-mono-num font-black text-center text-slate-900 text-base shadow-xs cursor-pointer"
             >
-              <option value="" disabled>
-                Pilih arah
-              </option>
-              <option value="BP">BP - Arah Bulupitu</option>
-              <option value="BK">BK - Arah Bukateja</option>
+              <option value="BP">BP - Arah Bulupitu (dari Bukateja)</option>
+              <option value="BK">BK - Arah Bukateja (dari Bulupitu)</option>
             </select>
-            {!arahKetemu && (
-              <p className="text-xs mt-1 text-red-600 font-semibold">ARAH tidak ketemu di MASTER_RIT untuk {lb} + {rit}. Cek LB / RIT atau isi MASTER_RIT.</p>
-            )}
-            {ritInfo && !ritInfo.arah && (
-              <p className="text-xs mt-1 text-amber-700 font-semibold">MASTER_RIT ketemu tapi kolom arah kosong — arah diambil dari nama POS sebagai fallback.</p>
-            )}
           </div>
 
           {/* No Lambung & Rit Terkunci (Tanpa Dropdown) */}
           <div className="rounded-2xl border-2 border-[#005ea6] bg-blue-50/50 p-3 sm:p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-1.5">
               <span className="text-xs font-black text-[#005ea6] uppercase tracking-wider flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" /> Armada & Rit (Terkunci Otomatis)
               </span>
-              {manualOverrideSlot ? (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">
-                  OVERRIDE MANUAL
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#005ea6] text-white">
+                  {arahPerjalanan === 'BK' ? 'ARAH BUKATEJA (BK)' : 'ARAH BULUPITU (BP)'}
                 </span>
-              ) : isCadangan ? (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-600 text-white">
-                  CADANGAN LBC01
-                </span>
-              ) : (
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white flex items-center gap-1">
-                  <Zap className="w-3 h-3" /> OTOMATIS URUTAN #{activeSlot.noUrut || 1}
-                </span>
-              )}
+                {manualOverrideSlot ? (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">
+                    OVERRIDE MANUAL
+                  </span>
+                ) : isCadangan ? (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-600 text-white">
+                    CADANGAN LBC01
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white flex items-center gap-1">
+                    <Zap className="w-3 h-3" /> OTOMATIS URUTAN #{activeSlot.noUrut || 1}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -1460,7 +1505,7 @@ export function PpaScreen({
         isOpen={showOverrideModal}
         onClose={() => setShowOverrideModal(false)}
         title="Menu Khusus Urutan & Armada PPA"
-        subtitle={`Jadwal urutan POS ${pos}`}
+        subtitle={`Jadwal urutan POS ${pos} — Arah ${arahPerjalanan === 'BK' ? 'Bukateja (BK)' : 'Bulupitu (BP)'}`}
         tanggal={tanggal}
         activeSlot={activeSlot}
         isLbcActive={isLbcActive}

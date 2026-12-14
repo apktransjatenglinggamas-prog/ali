@@ -3,8 +3,8 @@
 // Manual & PPT per kategori disimpan di record (field manual/ppt).
 // BLOK JENIS BISA DILIPAT: tiap jenis punya tombol Lihat / Sembunyikan
 // supaya halaman pendek di HP. Menutup blok TIDAK menghapus isi input.
-import { useEffect, useMemo, useState } from 'react';
-import { Lock, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Lock, Mic, Trash2 } from 'lucide-react';
 import {
   KategoriCounts,
   KategoriKey,
@@ -51,7 +51,9 @@ import { LogoutModal } from './LogoutModal';
 import { ModuleBottomBar } from './ModuleBottomBar';
 import { ModuleCornerDecor, ModuleHeader } from './ModuleHeader';
 import { PengajuanTukarModal } from './PengajuanTukarModal';
+import { VoiceInputModal } from './VoiceInputModal';
 import { WhatsAppShareBox } from './WhatsAppShareBox';
+import { ParsedPramujasaVoice } from '../utils/pramujasaVoiceParser';
 
 const MASTER_JARAK_GVIZ_URL = `https://docs.google.com/spreadsheets/d/${MASTER_SHEET_ID}/gviz/tq?tqx=out:json&sheet=MASTER_JARAK`;
 
@@ -284,6 +286,7 @@ export function PramujasaScreen({
   const [lastWaMsg, setLastWaMsg] = useState('');
   const [sending, setSending] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showVoiceModal, setShowVoiceModal] = useState(false);
 
   // === BARU: lipat/buka tiap blok jenis (biar halaman pendek di HP) ===
   // Default: hanya TUNAI terbuka, 3 lainnya tertutup.
@@ -635,6 +638,50 @@ export function PramujasaScreen({
     setJamManual(false);
   };
 
+  const handleApplyVoiceData = useCallback(
+    (parsed: ParsedPramujasaVoice) => {
+      if (parsed.selectedHalte) {
+        setSelectedHalteId(parsed.selectedHalte.id);
+      }
+      if (parsed.rit && allowedRits.includes(parsed.rit)) {
+        setRit(parsed.rit);
+      }
+      if (Object.keys(parsed.tunai).length > 0) {
+        setTunaiInputs((prev) => ({ ...prev, ...parsed.tunai }));
+        setOpenJenis((prev) => ({ ...prev, tunai: true }));
+      }
+      if (Object.keys(parsed.nonTunai).length > 0) {
+        setNonTunaiInputs((prev) => ({ ...prev, ...parsed.nonTunai }));
+        setOpenJenis((prev) => ({ ...prev, nonTunai: true }));
+      }
+      if (Object.keys(parsed.manual).length > 0) {
+        setManualInputs((prev) => ({ ...prev, ...parsed.manual }));
+        setOpenJenis((prev) => ({ ...prev, manual: true }));
+      }
+      if (Object.keys(parsed.ppt).length > 0) {
+        setPptInputs((prev) => ({ ...prev, ...parsed.ppt }));
+        setOpenJenis((prev) => ({ ...prev, ppt: true }));
+      }
+      if (parsed.turun !== undefined) {
+        setTurunHalte(String(parsed.turun));
+      }
+      if (parsed.transit !== undefined) {
+        setTransitHalte(String(parsed.transit));
+      }
+      if (parsed.keterangan) {
+        setKet(parsed.keterangan);
+      }
+      if (parsed.action === 'reset') {
+        bersihkanInputHalte();
+      } else if (parsed.action === 'simpan') {
+        setTimeout(() => {
+          handleSimpanSementara();
+        }, 300);
+      }
+    },
+    [allowedRits]
+  );
+
   const handleSimpanSementara = () => {
     const freshRiw = bacaStorage<PramujasaRecord>(STORAGE_PRAM_KEY);
     if (
@@ -759,7 +806,6 @@ export function PramujasaScreen({
       pptNum;
     const totalTurun = summaryBeforeSubmit.totalTurunRit + turunNum;
     if (totalPnp !== totalTurun) {
-      setErrorTotal({ pnp: totalPnp, turun: totalTurun });
       showToast(
         `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
         'warn'
@@ -1387,15 +1433,54 @@ export function PramujasaScreen({
             </select>
           </div>
 
+          {/* Banner Tombol Input Suara Pramujasa */}
+          <div className="bg-linear-to-r from-sky-50 via-blue-50 to-indigo-50 border-2 border-[#005ea6]/30 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-linear-to-tr from-[#005ea6] to-sky-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Mic className="w-5 h-5 animate-pulse" />
+              </div>
+              <div>
+                <h5 className="text-xs font-black text-[#005ea6] flex items-center gap-1.5">
+                  Input Data Suara Pramujasa
+                  <span className="text-[10px] font-black bg-blue-100 text-blue-900 px-2 py-0.5 rounded-full">
+                    Web Speech API
+                  </span>
+                </h5>
+                <p className="text-[11px] font-medium text-slate-600 mt-0.5">
+                  Bicara tiket (tunai / non-tunai), halte, dan penumpang turun
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowVoiceModal(true)}
+              className="py-2 px-3.5 rounded-xl bg-linear-to-r from-[#005ea6] to-sky-600 hover:from-[#004e8a] hover:to-sky-700 text-white font-black text-xs shrink-0 flex items-center gap-1.5 shadow-sm active:scale-95 transition-transform cursor-pointer"
+            >
+              <Mic className="w-4 h-4" />
+              <span>Dikte Suara</span>
+            </button>
+          </div>
+
           {/* INPUT PENUMPANG HALTE INI (PER JENIS) */}
           <div className="bg-white border-2 border-slate-300 rounded-2xl p-3.5 space-y-2.5">
-            <div className="text-center">
-              <h4 className="text-sm font-extrabold text-slate-900">
-                INPUT PENUMPANG HALTE INI (PER JENIS)
-              </h4>
-              <p className="text-xs font-semibold text-slate-500 mt-0.5">
-                Ketuk jenis untuk membuka / menutup isinya
-              </p>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  INPUT PENUMPANG HALTE INI (PER JENIS)
+                </h4>
+                <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                  Ketuk jenis untuk membuka / menutup isinya
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVoiceModal(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-[#005ea6] font-black text-xs flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
+                title="Bicara untuk mengisi tiket halte ini"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>Voice Mic</span>
+              </button>
             </div>
 
             {renderBlokJenis('tunai', 'PNP TUNAI', tunaiInputs, 'text-emerald-800', 'border-emerald-300 bg-emerald-50', subtotalHalte.subTunai, openJenis.tunai, () => toggleJenis('tunai'))}
@@ -2047,6 +2132,31 @@ export function PramujasaScreen({
         showToast={showToast}
         dataOperasional={dataOperasional}
         masterPramudi={masterPramudi}
+      />
+
+      {/* Floating Mic Button untuk akses cepat jempol petugas */}
+      <button
+        type="button"
+        onClick={() => setShowVoiceModal(true)}
+        className="fixed right-4 bottom-24 z-40 w-14 h-14 rounded-full bg-linear-to-tr from-[#005ea6] via-sky-600 to-sky-400 text-white shadow-xl flex items-center justify-center border-2 border-white ring-4 ring-[#005ea6]/25 active:scale-90 transition-transform cursor-pointer"
+        title="Input Data Suara Pramujasa (Web Speech)"
+        aria-label="Input Data Suara"
+      >
+        <Mic className="w-7 h-7" />
+        <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-300 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-400"></span>
+        </span>
+      </button>
+
+      {/* Modal Input Suara Pramujasa */}
+      <VoiceInputModal
+        isOpen={showVoiceModal}
+        onClose={() => setShowVoiceModal(false)}
+        halteSearah={halteSearah}
+        currentHalteId={selectedHalteId}
+        onApplyParsedData={handleApplyVoiceData}
+        showToast={showToast}
       />
     </div>
   );
