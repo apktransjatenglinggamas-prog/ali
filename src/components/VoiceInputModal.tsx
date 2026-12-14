@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
+  HelpCircle,
   Mic,
   MicOff,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Volume2,
   X,
@@ -49,6 +53,7 @@ export function VoiceInputModal({
   const [parsedData, setParsedData] = useState<ParsedPramujasaVoice | null>(null);
   const [speechSupported, setSpeechSupported] = useState(true);
   const [micPermissionError, setMicPermissionError] = useState<string | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
 
   const recognitionRef = useRef<IWindowSpeechRecognition | null>(null);
 
@@ -127,8 +132,9 @@ export function VoiceInputModal({
       recognition.onerror = (event: any) => {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setMicPermissionError(
-            'Izin mikrofon belum diberikan. Silakan izinkan akses mikrofon di browser.'
+            'Izin mikrofon belum diberikan atau diblokir oleh browser. Silakan izinkan akses mikrofon.'
           );
+          setShowGuide(true);
         }
         setIsListening(false);
       };
@@ -144,6 +150,25 @@ export function VoiceInputModal({
       setIsListening(false);
     }
   }, [isSupported, showToast]);
+
+  const requestMicPermission = useCallback(async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => track.stop());
+        setMicPermissionError(null);
+        showToast('Izin mikrofon aktif! Memulai pengenalan suara...', 'ok');
+        startListening();
+      } else {
+        startListening();
+      }
+    } catch {
+      setMicPermissionError(
+        'Akses mikrofon diblokir. Silakan aktifkan izin mikrofon melalui setelan browser/HP Anda.'
+      );
+      setShowGuide(true);
+    }
+  }, [startListening, showToast]);
 
   // Otomatis mulai mendengarkan saat modal dibuka
   useEffect(() => {
@@ -256,8 +281,81 @@ export function VoiceInputModal({
           )}
 
           {micPermissionError && (
-            <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-xs font-bold text-rose-900">
-              ⚠️ {micPermissionError}
+            <div className="p-3.5 bg-rose-50 border-2 border-rose-300 rounded-2xl text-xs text-rose-950 space-y-2.5 shadow-sm">
+              <div className="flex items-start gap-2">
+                <span className="text-base leading-none">⚠️</span>
+                <div className="flex-1 font-bold">
+                  {micPermissionError}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={requestMicPermission}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Buka / Minta Izin Mikrofon Sekarang</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowGuide((prev) => !prev)}
+                  className="px-3 py-2 rounded-xl bg-white border border-rose-300 hover:bg-rose-100 text-rose-900 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>{showGuide ? 'Tutup Panduan' : 'Lihat Cara Mengaktifkan'}</span>
+                  {showGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Toggle Panduan Izin Mikrofon jika tidak ada error tetapi butuh info */}
+          {!micPermissionError && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGuide((prev) => !prev)}
+                className="text-xs font-bold text-slate-500 hover:text-blue-700 flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>{showGuide ? 'Sembunyikan Panduan Izin' : 'Cara membuka izin mikrofon?'}</span>
+                {showGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          )}
+
+          {/* Box Panduan Detail */}
+          {showGuide && (
+            <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-2xl text-xs text-sky-950 space-y-3">
+              <div className="font-extrabold text-blue-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                <span>Panduan Membuka Izin Mikrofon di HP & Browser:</span>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="bg-white/90 p-2.5 rounded-xl border border-sky-100 space-y-1">
+                  <p className="font-black text-slate-800">1. Di Browser Google Chrome (Android / PC):</p>
+                  <ul className="list-disc list-inside space-y-0.5 text-slate-700 font-medium pl-1">
+                    <li>Ketuk ikon <b>Gembok 🔒</b> atau <b>Setelan Situs ⚙️</b> di samping alamat URL.</li>
+                    <li>Pilih menu <b>Izin (Permissions)</b> → ketuk <b>Mikrofon</b>.</li>
+                    <li>Ubah pilihan menjadi <b>Izinkan (Allow)</b>.</li>
+                    <li>Ketuk tombol <i>"Buka / Minta Izin Mikrofon Sekarang"</i> atau refresh halaman.</li>
+                  </ul>
+                </div>
+
+                <div className="bg-white/90 p-2.5 rounded-xl border border-sky-100 space-y-1">
+                  <p className="font-black text-slate-800">2. Di Pengaturan HP Android (Jika Diblokir Sistem):</p>
+                  <ul className="list-disc list-inside space-y-0.5 text-slate-700 font-medium pl-1">
+                    <li>Buka menu <b>Pengaturan HP (Settings)</b> → <b>Aplikasi (Apps)</b>.</li>
+                    <li>Cari dan pilih browser <b>Chrome</b> (atau <b>TEMAN ANTENG</b> jika menggunakan aplikasi APK).</li>
+                    <li>Pilih <b>Izin Aplikasi (Permissions)</b> → <b>Mikrofon</b>.</li>
+                    <li>Pilih <b>"Izinkan hanya saat aplikasi digunakan"</b>.</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           )}
 

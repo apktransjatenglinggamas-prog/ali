@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Moon, Sparkles, Sun } from 'lucide-react';
-import { AiAssistantModal } from './components/AiAssistantModal';
+import { Moon, Sun } from 'lucide-react';
 import { KasirScreen } from './components/KasirScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { LostFoundScreen } from './components/LostFoundScreen';
@@ -134,7 +133,6 @@ export default function App() {
   const [dataPramujasaDb, setDataPramujasaDb] = useState<Record<string, DataPramujasaDbItem>>({});
 
   const [globalLoading, setGlobalLoading] = useState(false);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: ToastType } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -331,19 +329,6 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const activeRoleLabel =
-    screen === 's2'
-      ? 'Petugas Timer'
-      : screen === 's4'
-      ? 'Petugas PPA'
-      : screen === 's5'
-      ? 'Petugas Pramujasa'
-      : screen === 's6'
-      ? 'Petugas Kasir'
-      : screen === 's7'
-      ? 'Petugas PPT'
-      : 'Petugas Operasional';
-
   return (
     <div
       className={`min-h-screen transition-colors duration-200 ${
@@ -524,31 +509,6 @@ export default function App() {
         Dibuat Oleh Ali Setiadi
       </footer>
       <OfflineIndicator />
-
-      {screen !== 's1' && (
-        <>
-          <button
-            type="button"
-            onClick={() => setAiModalOpen(true)}
-            aria-label="Buka Asisten AI ANTENG"
-            title="Buka Asisten AI ANTENG (Gemini)"
-            className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-[#005ea6] to-[#0077cc] hover:from-[#004e8c] hover:to-[#0066b3] text-white font-extrabold text-xs shadow-lg border-2 border-[#ffd028] transition-transform active:scale-95 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-[#ffd028]" />
-            <span>Asisten AI</span>
-          </button>
-
-          <AiAssistantModal
-            open={aiModalOpen}
-            onClose={() => setAiModalOpen(false)}
-            petugasNama={petugasNama}
-            roleLabel={activeRoleLabel}
-            theme={theme}
-            dataOperasional={dataOperasional}
-            showToast={showToast}
-          />
-        </>
-      )}
     </div>
   );
 }
