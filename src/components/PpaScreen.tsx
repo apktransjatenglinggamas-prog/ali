@@ -429,8 +429,8 @@ export function PpaScreen({
     const isShift2 = !isNaN(numRit) && numRit >= 5;
 
     const kandidat = isShift2
-      ? [manifestCocok?.idPramujasaShift2, operasionalCocok?.idPramujasa, timerRec?.pramujasa]
-      : [operasionalCocok?.idPramujasa, manifestCocok?.idPramujasaShift1, timerRec?.pramujasa];
+      ? [manifestCocok?.idPramujasaShift2, operasionalCocok?.idPramujasaShift2, timerRec?.pramujasa]
+      : [manifestCocok?.idPramujasaShift1, operasionalCocok?.idPramujasaShift1, timerRec?.pramujasa];
 
     return selesaikanNamaPegawai(kandidat, pramujasaMap);
   }, [operasionalCocok, manifestCocok, timerData, pramujasaMap, rit]);
@@ -900,6 +900,14 @@ export function PpaScreen({
 
   const handleSimpanCore = async () => {
     if (sending) return;
+    if (loadingTimer) {
+      showToast('Masih memuat data Timer, mohon tunggu...', 'warn');
+      return;
+    }
+    if (!timerData || !timerData.aktual) {
+      showToast('Data Timer belum ditemukan di database Timer untuk ID ini. Belum bisa menyimpan validasi PPA.', 'err');
+      return;
+    }
     if (isCadangan && !idPerjalananAsal.trim()) {
       showToast('Pilih dulu No. Lambung yang diganti untuk LBC01.', 'warn');
       return;
@@ -1371,11 +1379,13 @@ export function PpaScreen({
           <div className="space-y-2.5 pt-2">
             <button
               type="button"
-              disabled={sending}
+              disabled={sending || loadingTimer || !timerData || !timerData.aktual}
               onClick={() => void handleSimpan()}
               className={`w-full py-4 rounded-2xl font-extrabold text-lg text-white cursor-pointer disabled:cursor-not-allowed ${
                 existingValidRecord
                   ? 'bg-red-700 hover:bg-red-800'
+                  : loadingTimer || !timerData || !timerData.aktual
+                  ? 'bg-slate-400'
                   : jamInvalid || !arahKetemu
                   ? 'bg-red-400'
                   : 'bg-[#004080] hover:bg-blue-950'
@@ -1385,6 +1395,10 @@ export function PpaScreen({
                 ? 'MENGIRIM VALIDASI...'
                 : existingValidRecord
                 ? 'ID + POS + ARAH SUDAH ADA'
+                : loadingTimer
+                ? 'MEMERIKSA DATA TIMER...'
+                : !timerData || !timerData.aktual
+                ? 'DATA TIMER BELUM DITEMUKAN'
                 : existingFailedRecord
                 ? 'KIRIM ULANG VALIDASI PPA'
                 : 'SIMPAN DAN KIRIM VALIDASI'}

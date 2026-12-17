@@ -917,12 +917,15 @@ export function PramujasaScreen({
 
     const ringkasRit = hitungRingkasanLokal(currentRiw);
 
-    const timerRecord = await getAppsScriptJson<TimerLookupData>(
+    const rawTimer = await getAppsScriptJson<unknown>(
       `${API_TIMER}?idPerjalanan=${encodeURIComponent(idPerjalanan)}&t=${Date.now()}`,
       4000
     );
-    const namaPramudiFinal = selectedPramudi?.nama || timerRecord?.pramudi || '';
-    const jamBerangkatTimer = normalisasiJamHHMM(timerRecord?.aktual);
+    const timerObj = (rawTimer && typeof rawTimer === 'object' ? (rawTimer as Record<string, unknown>) : {}) as Record<string, unknown>;
+    const actualRaw = timerObj.aktual ?? timerObj.jamBerangkatAktual ?? timerObj.jam_berangkat_aktual ?? timerObj.JAM_AKTUAL ?? (timerObj.data as Record<string, unknown>)?.aktual ?? (timerObj.timer as Record<string, unknown>)?.aktual ?? '';
+    const jamBerangkatTimer = normalisasiJamHHMM(String(actualRaw)) || String(actualRaw).trim() || '';
+    const pramudiRaw = String(timerObj.pramudi ?? (timerObj.data as Record<string, unknown>)?.pramudi ?? '').trim();
+    const namaPramudiFinal = selectedPramudi?.nama || pramudiRaw || '';
 
     const globalRow = {
       ID_PRAMUJASA_TRANSAKSI: idPramTransaksi,
@@ -998,13 +1001,14 @@ export function PramujasaScreen({
     const lokasiAkhirKode: 'BP' | 'BK' = lokasiTiba.toUpperCase().includes('BULUPITU') ? 'BP' : 'BK';
     const lokasiAwalKode: 'BP' | 'BK' = lokasiAkhirKode === 'BP' ? 'BK' : 'BP';
 
-    const jarakKm = await fetchJarakMasterKm({
+    const jarakRaw = await fetchJarakMasterKm({
       koridor,
       armada: armadaJarak,
       rit,
       lokasiAwal: lokasiAwalKode,
       lokasiAkhir: lokasiAkhirKode,
     });
+    const jarakKm = jarakRaw !== null && jarakRaw > 0 ? jarakRaw : 25.0;
 
     const kecepatanRataRata =
       waktuTempuhMenit !== null && waktuTempuhMenit > 0 && jarakKm !== null

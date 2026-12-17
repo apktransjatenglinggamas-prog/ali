@@ -454,14 +454,14 @@ export function TimerScreen({
         ? ['namaPramudi', 'nama_pramudi', 'NAMA_PRAMUDI', 'pramudi', 'PRAMUDI']
         : isShift2
         ? ['namaPramujasaShift2', 'nama_pramujasa_shift2', 'NAMA_PRAMUJASA_SHIFT2', 'idPramujasaShift2', 'id_pramujasa_shift2']
-        : ['namaPramujasaShift1', 'nama_pramujasa_shift1', 'NAMA_PRAMUJASA_SHIFT1', 'idPramujasaShift1', 'id_pramujasa_shift1', 'namaPramujasa', 'nama_pramujasa', 'NAMA_PRAMUJASA', 'pramujasa', 'PRAMUJASA'];
+        : ['namaPramujasaShift1', 'nama_pramujasa_shift1', 'NAMA_PRAMUJASA_SHIFT1', 'idPramujasaShift1', 'id_pramujasa_shift1'];
 
     const keysId =
       role === 'PRAMUDI'
         ? ['idPramudi', 'id_pramudi', 'ID_PRAMUDI']
         : isShift2
         ? ['idPramujasaShift2', 'id_pramujasa_shift2', 'ID_PRAMUJASA_SHIFT2']
-        : ['idPramujasaShift1', 'id_pramujasa_shift1', 'ID_PRAMUJASA_SHIFT1', 'idPramujasa', 'id_pramujasa', 'ID_PRAMUJASA'];
+        : ['idPramujasaShift1', 'id_pramujasa_shift1', 'ID_PRAMUJASA_SHIFT1'];
 
     const ambilDariRow = (row: DataManifestRow): string => {
       for (const k of keysNama) {
@@ -550,8 +550,8 @@ export function TimerScreen({
 
     const op = operasionalRecord as Record<string, unknown> | undefined;
     const raw = isShift2
-      ? (op?.idPramujasaShift2 ?? op?.namaPramujasaShift2 ?? op?.idPramujasa ?? '')
-      : (op?.idPramujasaShift1 ?? op?.namaPramujasaShift1 ?? op?.idPramujasa ?? '');
+      ? (op?.idPramujasaShift2 ?? op?.namaPramujasaShift2 ?? '')
+      : (op?.idPramujasaShift1 ?? op?.namaPramujasaShift1 ?? '');
     return formatNamaValidasi(raw, lookupPramujasa, '-');
   }, [
     sumberManifestGabungan,
