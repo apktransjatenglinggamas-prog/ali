@@ -25,6 +25,7 @@ import {
   KategoriCounts,
   KategoriKey,
   LostFoundData,
+  ManifestRecord,
   MasterPramujasaItem,
   OperasionalMap,
   ToastType,
@@ -747,6 +748,7 @@ function KL2SheetView({
 interface KasirScreenProps {
   petugasNama: string;
   dataOperasional?: OperasionalMap;
+  dataManifest?: ManifestRecord[];
   masterPramujasa?: MasterPramujasaItem[];
   onBackToLogin: () => void;
   onOpenLostFound: () => void;
@@ -756,6 +758,7 @@ interface KasirScreenProps {
 export function KasirScreen({
   petugasNama,
   dataOperasional,
+  dataManifest,
   masterPramujasa,
   onBackToLogin,
   onOpenLostFound,
@@ -1235,13 +1238,57 @@ export function KasirScreen({
   const idPramujasaOperasional = (operasionalRecord?.idPramujasa || '').trim();
 
   const namaPramujasaFromDb = useMemo(() => {
+    const numRit = parseInt(rit.replace(/[^0-9]/g, ''), 10);
+    const isShift2 = !isNaN(numRit) && numRit >= 5;
+    const targetLb = (isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim() : lb).trim().toUpperCase();
+
+    // 1. Coba dari DB_MANIFEST
+    if (Array.isArray(dataManifest) && dataManifest.length > 0) {
+      const targetManId = String(operasionalRecord?.idManifest || '').trim().toUpperCase();
+      const m =
+        (targetManId ? dataManifest.find((x) => x && String(x.idManifest || '').trim().toUpperCase() === targetManId) : undefined) ||
+        dataManifest.find((x) => x && String(x.idArmada || '').trim().toUpperCase() === targetLb && String(x.tanggalOperasional || '').trim() === tanggal) ||
+        dataManifest.find((x) => x && String(x.idArmada || '').trim().toUpperCase() === targetLb);
+      if (m) {
+        const raw = isShift2 ? m.idPramujasaShift2 : m.idPramujasaShift1;
+        if (raw && raw !== '-') {
+          const idUp = raw.toUpperCase().trim();
+          const found = (masterPramujasa || []).find(
+            (p) => p.id.toUpperCase().trim() === idUp || p.nama.toUpperCase().trim() === idUp
+          );
+          if (found?.nama) return found.nama.trim();
+          const clean = raw.includes(' - ') ? raw.split(' - ').slice(1).join(' - ').trim() : raw;
+          if (clean && !/^(P[RJMGD]|EMP|PEG|ID)[-_]?\d+$/i.test(clean)) return clean;
+        }
+      }
+    }
+
+    // 2. Coba dari dataOperasional se-shift
+    const ops = Object.values(dataOperasional || {});
+    const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
+    for (const r of shiftRits) {
+      const found = ops.find(
+        (o) =>
+          o &&
+          String(o.idArmada || '').trim().toUpperCase() === targetLb &&
+          String(o.rit || '').trim().toUpperCase() === r &&
+          o.idPramujasa &&
+          o.idPramujasa !== '-'
+      );
+      if (found?.idPramujasa) {
+        const idUp = found.idPramujasa.toUpperCase().trim();
+        const masterMatch = (masterPramujasa || []).find((p) => p.id.toUpperCase().trim() === idUp);
+        if (masterMatch?.nama) return masterMatch.nama.trim();
+      }
+    }
+
     if (!idPramujasaOperasional) return '';
     const idUp = idPramujasaOperasional.toUpperCase();
     const found = (masterPramujasa || []).find(
       (p) => p.id.toUpperCase().trim() === idUp
     );
     return (found?.nama || '').trim();
-  }, [idPramujasaOperasional, masterPramujasa]);
+  }, [dataManifest, operasionalRecord, rit, isCadangan, idPerjalananAsal, lb, tanggal, dataOperasional, idPramujasaOperasional, masterPramujasa]);
 
   useEffect(() => {
     if (!idPerjalanan) return;

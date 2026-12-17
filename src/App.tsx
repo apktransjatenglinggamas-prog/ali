@@ -449,6 +449,7 @@ export default function App() {
         <KasirScreen
           petugasNama={petugasNama}
           dataOperasional={dataOperasional}
+          dataManifest={dataManifest}
           masterPramujasa={masterPramujasa}
           onBackToLogin={backToLogin}
           onOpenLostFound={() => openLostFound('s6')}

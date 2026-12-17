@@ -428,12 +428,32 @@ export function PpaScreen({
     const numRit = parseInt(rit.replace(/[^0-9]/g, ''), 10);
     const isShift2 = !isNaN(numRit) && numRit >= 5;
 
+    // Cari dari dataOperasional se-shift jika manifest tidak ketemu
+    const ops = Object.values(dataOperasional || {});
+    const targetLb = (isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim() : lb).trim().toUpperCase();
+    const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
+    let opShiftPramujasa: string | undefined;
+    for (const r of shiftRits) {
+      const found = ops.find(
+        (o) =>
+          o &&
+          String(o.idArmada || '').trim().toUpperCase() === targetLb &&
+          String(o.rit || '').trim().toUpperCase() === r &&
+          o.idPramujasa &&
+          o.idPramujasa !== '-'
+      );
+      if (found?.idPramujasa) {
+        opShiftPramujasa = found.idPramujasa;
+        break;
+      }
+    }
+
     const kandidat = isShift2
-      ? [manifestCocok?.idPramujasaShift2, operasionalCocok?.idPramujasaShift2, timerRec?.pramujasa]
-      : [manifestCocok?.idPramujasaShift1, operasionalCocok?.idPramujasaShift1, timerRec?.pramujasa];
+      ? [manifestCocok?.idPramujasaShift2, timerRec?.pramujasa, opShiftPramujasa, operasionalCocok?.idPramujasa]
+      : [manifestCocok?.idPramujasaShift1, timerRec?.pramujasa, opShiftPramujasa, operasionalCocok?.idPramujasa];
 
     return selesaikanNamaPegawai(kandidat, pramujasaMap);
-  }, [operasionalCocok, manifestCocok, timerData, pramujasaMap, rit]);
+  }, [operasionalCocok, manifestCocok, timerData, pramujasaMap, rit, dataOperasional, isCadangan, idPerjalananAsal, lb]);
 
   // ===== ARAH dari MASTER_RIT (bukan MASTER_JADWAL, bukan ketikan manual) =====
   const ritInfo = useMemo(() => {
