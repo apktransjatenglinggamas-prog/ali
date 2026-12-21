@@ -798,20 +798,20 @@ export function PramujasaScreen({
       return;
     }
 
-    const summaryBeforeSubmit = hitungRingkasanLokal(currentRiw);
-    const totalPnp =
-      summaryBeforeSubmit.totalRit +
-      summaryBeforeSubmit.totalPPTRit +
-      subtotalHalte.total +
-      pptNum;
-    const totalTurun = summaryBeforeSubmit.totalTurunRit + turunNum;
-    if (totalPnp !== totalTurun) {
-      showToast(
-        `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
-        'warn'
-      );
-      return;
-    }
+    // const summaryBeforeSubmit = hitungRingkasanLokal(currentRiw);
+    // const totalPnp =
+    //   summaryBeforeSubmit.totalRit +
+    //   summaryBeforeSubmit.totalPPTRit +
+    //   subtotalHalte.total +
+    //   pptNum;
+    // const totalTurun = summaryBeforeSubmit.totalTurunRit + turunNum;
+    // if (totalPnp !== totalTurun) {
+    //   showToast(
+    //     `Total PNP 1 rit (${totalPnp}) harus sama dengan Total Turun 1 rit (${totalTurun}), termasuk PPT.`,
+    //     'warn'
+    //   );
+    //   return;
+    // }
 
     const jam = jamTiba || jamSekarangHHMM();
     const ketVal = ket.trim() || '-';
@@ -1006,9 +1006,9 @@ export function PramujasaScreen({
         }
         return idUp === 'HT24' || namaUp.includes('BUKATEJA');
       }) || unsentItems[0];
-    const turunHalteAkhir = halteAkhirItem ? halteAkhirItem.penumpangTurun || 0 : 0;
-    const jamTibaAkhir = (halteAkhirItem?.jamTiba || halteAkhirItem?.waktuKirim || jam).replace(':', '.');
-    const waktuTempuhMenit = jamBerangkatTimer
+    const rawTiba = halteAkhirItem?.jamTiba || halteAkhirItem?.waktuKirim || jam;
+    const jamTibaAkhir = normalisasiJamHHMM(rawTiba) || String(rawTiba).trim() || jam;
+    const waktuTempuhMenit = jamBerangkatTimer && jamTibaAkhir
       ? hitungSelisihMenit(jamBerangkatTimer, jamTibaAkhir)
       : null;
     const waktuTempuh = waktuTempuhMenit === null ? 'Tidak tersedia' : `${waktuTempuhMenit} menit`;
@@ -1043,8 +1043,6 @@ export function PramujasaScreen({
       `Pnp Manual : ${ringkasRit.totalManual}\n` +
       `Pnp Transit : ${ringkasRit.totalTransitRit || 0}\n` +
       `Pnp PPT : ${ringkasRit.totalPPTRit || 0}\n` +
-      `Total pnp : ${ringkasRit.totalKeseluruhan}\n` +
-      `Pnp Turun : ${turunHalteAkhir}\n` +
       `Waktu tempuh : ${waktuTempuh} (${jamBerangkatTimer || '-'} - ${jamTibaAkhir})\n` +
       `Kecepatan rata-rata : ${kecepatanRataRata}\n` +
       `Jam tiba : ${jamTibaAkhir}\n` +
