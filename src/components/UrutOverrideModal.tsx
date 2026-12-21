@@ -335,7 +335,7 @@ export function UrutOverrideModal({
                             <span className="text-[#005ea6]">{item.rit}</span>
                             {item.shift && (
                               <span className="text-[10px] font-bold text-slate-400">
-                                ({item.shift === 'SHIFT_1' ? 'Sh 1' : 'Sh 2'})
+                                ({item.shift.includes('1') ? 'Sh 1' : 'Sh 2'})
                               </span>
                             )}
                           </div>

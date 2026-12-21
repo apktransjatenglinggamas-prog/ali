@@ -2888,7 +2888,7 @@ function normManifestText(v: unknown): string {
     .trim();
 }
 
-function normTanggalManifest(raw: string | undefined | null): string {
+export function normTanggalManifest(raw: string | undefined | null): string {
   const s = String(raw || '').trim();
   if (!s) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -3086,3 +3086,265 @@ export function resolvePramujasaManifestAssignment(params: {
     manifestIds: combined.map((r) => r.idManifest).filter(Boolean),
   };
 }
+
+export function normalisasiKodePegawai(val: unknown): string {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (!s || s === '-') return '';
+  return s.replace(/[^A-Z0-9]/g, '');
+}
+
+export function normArmadaId(armada: string | undefined | null): string {
+  const s = String(armada || '').toUpperCase().trim();
+  if (!s || s === '-') return '';
+  const mLbc = s.match(/LB\s*C\s*0*(\d+)/);
+  if (mLbc) return `LBC${pad2(parseInt(mLbc[1], 10))}`;
+  const mLb = s.match(/LB\s*0*(\d+)/);
+  if (mLb) return `LB${pad2(parseInt(mLb[1], 10))}`;
+  return s.replace(/\s+/g, '');
+}
+
+/**
+ * Menentukan apakah sebuah Rit termasuk Shift 2.
+ * Aturan Ketat Perusahaan:
+ * - Shift 1: Rit 01 s/d Rit 04 (R01, R02, R03, R04)
+ * - Shift 2: Rit 05 s/d Rit 08 (R05, R06, R07, R08)
+ * Nomor Rit selalu menjadi penentu utama agar data rit 04 tidak pernah tercampur ke shift 2,
+ * dan rit 08 tidak pernah tercampur ke shift 1.
+ */
+export function isRitShift2(rit: string | undefined | null, shiftFallback?: string): boolean {
+  const rClean = String(rit || '').trim();
+  const num = parseInt(rClean.replace(/\D/g, ''), 10);
+  if (!isNaN(num)) {
+    return num >= 5;
+  }
+  const s = String(shiftFallback || rit || '').toUpperCase();
+  return s.includes('2');
+}
+
+export function getShiftForRit(rit: string | undefined | null, shiftFallback?: string): 'SHIFT 1' | 'SHIFT 2' {
+  return isRitShift2(rit, shiftFallback) ? 'SHIFT 2' : 'SHIFT 1';
+}
+
+export interface ResolvePramujasaParams {
+  rit: string;
+  lb: string;
+  tanggal?: string;
+  dataManifest?: ManifestRecord[] | Record<string, unknown>[] | Record<string, unknown>;
+  dataOperasional?: OperasionalMap;
+  masterPramujasa?: MasterPramujasaItem[] | Array<{ id?: string; nama?: string }> | Record<string, unknown>;
+  idManifest?: string;
+  idPerjalanan?: string;
+  idPerjalananAsal?: string;
+  isCadangan?: boolean;
+  dataPramujasaDb?: Record<string, DataPramujasaDbItem>;
+  operasionalRecord?: OperasionalRecord | Record<string, unknown> | null;
+}
+
+/**
+ * Resolver otoritatif nama Pramujasa berdasarkan armada, rit, dan tanggal:
+ * - Shift 1: Rit 01 s/d Rit 04 -> WAJIB Pramujasa Shift 1 (idPramujasaShift1)
+ * - Shift 2: Rit 05 s/d Rit 08 -> WAJIB Pramujasa Shift 2 (idPramujasaShift2)
+ * Memiliki proteksi ketat anti-kebocoran:
+ * Jika di DB_OPERASIONAL ada salah input pada R04 (terisi nama shift 2) atau R08 (terisi nama shift 1),
+ * resolver ini otomatis menolak nama yang bertentangan dengan shift dan mengambil nama yang benar dari DB_MANIFEST.
+ */
+export function resolvePramujasaForArmadaAndRit(params: ResolvePramujasaParams): string {
+  const isShift2 = isRitShift2(params.rit);
+  const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
+
+  const rawBus = (params.isCadangan && params.idPerjalananAsal?.trim()
+    ? params.idPerjalananAsal.trim()
+    : params.lb
+  ).trim();
+  const targetBusNorm = normArmadaId(rawBus);
+  const rawTargetBusUpper = rawBus.toUpperCase();
+
+  const targetDate = params.tanggal || tglHariIni();
+  const compactDate = targetDate.replace(/-/g, '');
+
+  // 1. Bangun peta master pramujasa
+  const masterMap = new Map<string, string>();
+  const masterRaw = params.masterPramujasa;
+  const masterList: Array<{ id?: string; nama?: string }> = Array.isArray(masterRaw)
+    ? (masterRaw as Array<{ id?: string; nama?: string }>)
+    : masterRaw && typeof masterRaw === 'object'
+    ? (Object.values(masterRaw) as Array<{ id?: string; nama?: string }>)
+    : [];
+
+  for (const item of masterList) {
+    if (!item) continue;
+    const rawId = String(item.id ?? '').trim().toUpperCase();
+    const rawNama = String(item.nama ?? '').trim();
+    const cleanNama = rawNama.includes(' - ') ? rawNama.split(' - ').slice(1).join(' - ').trim() : rawNama;
+    const normId = normalisasiKodePegawai(rawId);
+    if (cleanNama) {
+      if (rawId) masterMap.set(rawId, cleanNama);
+      if (normId) masterMap.set(normId, cleanNama);
+      masterMap.set(cleanNama.toUpperCase(), cleanNama);
+    }
+  }
+
+  const formatPramujasaName = (raw: unknown): string => {
+    const s = String(raw ?? '').trim();
+    if (!s || s === '-') return '';
+    const up = s.toUpperCase();
+    const norm = normalisasiKodePegawai(s);
+    if (masterMap.has(up)) return masterMap.get(up)!;
+    if (norm && masterMap.has(norm)) return masterMap.get(norm)!;
+    if (s.includes(' - ')) {
+      const parts = s.split(' - ');
+      const candidate = parts.slice(1).join(' - ').trim();
+      if (candidate && !/^(PJ|EMP|PEG|ID)[-_]?\d+$/i.test(candidate)) return candidate;
+    }
+    return s;
+  };
+
+  // 2. Kumpulkan baris manifest
+  const manifestRows: Array<Record<string, unknown>> = Array.isArray(params.dataManifest)
+    ? (params.dataManifest as Array<Record<string, unknown>>)
+    : params.dataManifest && typeof params.dataManifest === 'object'
+    ? (Object.values(params.dataManifest) as Array<Record<string, unknown>>)
+    : [];
+
+  const opRecAny = params.operasionalRecord as Record<string, unknown> | undefined;
+  if (manifestRows.length === 0 && opRecAny) {
+    if (Array.isArray(opRecAny.DATA_MANIFEST)) {
+      manifestRows.push(...(opRecAny.DATA_MANIFEST as Array<Record<string, unknown>>));
+    } else if (Array.isArray(opRecAny.dataManifest)) {
+      manifestRows.push(...(opRecAny.dataManifest as Array<Record<string, unknown>>));
+    }
+  }
+
+  const idManifestTarget = String(params.idManifest || opRecAny?.idManifest || '').trim().toUpperCase();
+  const idPerjalananTarget = String(params.idPerjalanan || '').trim().toUpperCase();
+
+  // Cari baris manifest terbaik
+  let manifestRowCocok: Record<string, unknown> | undefined;
+
+  // Coba cari dari idManifest atau idPerjalanan
+  for (const row of manifestRows) {
+    if (!row) continue;
+    const rMan = String(row.ID_MANIFEST ?? row.idManifest ?? '').trim().toUpperCase();
+    const rPerj = String(row.ID_PERJALANAN ?? row.idPerjalanan ?? '').trim().toUpperCase();
+    if ((idManifestTarget && rMan === idManifestTarget) || (idPerjalananTarget && rPerj === idPerjalananTarget)) {
+      manifestRowCocok = row;
+      break;
+    }
+  }
+
+  // Coba cari dari Armada + Tanggal
+  if (!manifestRowCocok && targetBusNorm) {
+    for (const row of manifestRows) {
+      if (!row) continue;
+      const rArm = normArmadaId(String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? ''));
+      if (rArm !== targetBusNorm) continue;
+
+      const rTglRaw = String(row.TANGGAL_OPERASIONAL ?? row.tanggalOperasional ?? row.tanggal ?? '');
+      const rTglNorm = normTanggalManifest(rTglRaw);
+      const rMan = String(row.ID_MANIFEST ?? row.idManifest ?? '').toUpperCase();
+
+      const tglMatch =
+        !rTglRaw ||
+        rTglRaw === targetDate ||
+        rTglNorm === targetDate ||
+        (compactDate && rMan.includes(compactDate));
+
+      if (tglMatch) {
+        manifestRowCocok = row;
+        break;
+      }
+    }
+  }
+
+  // Fallback: Armada saja
+  if (!manifestRowCocok && targetBusNorm) {
+    for (const row of manifestRows) {
+      if (!row) continue;
+      const rArm = normArmadaId(String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? ''));
+      if (rArm === targetBusNorm) {
+        manifestRowCocok = row;
+        break;
+      }
+    }
+  }
+
+  // Catat kunci pramujasa shift seberang (agar tidak bocor ke shift aktif)
+  const forbiddenOppositeKeys = new Set<string>();
+  if (manifestRowCocok) {
+    const oppShiftRaw = isShift2
+      ? manifestRowCocok.idPramujasaShift1 ?? manifestRowCocok.namaPramujasaShift1 ?? manifestRowCocok.id_pramujasa_shift1
+      : manifestRowCocok.idPramujasaShift2 ?? manifestRowCocok.namaPramujasaShift2 ?? manifestRowCocok.id_pramujasa_shift2;
+    if (oppShiftRaw && oppShiftRaw !== '-') {
+      const oppStr = String(oppShiftRaw).trim().toUpperCase();
+      forbiddenOppositeKeys.add(oppStr);
+      const norm = normalisasiKodePegawai(oppStr);
+      if (norm) forbiddenOppositeKeys.add(norm);
+      const formattedOpp = formatPramujasaName(oppShiftRaw).toUpperCase();
+      if (formattedOpp) forbiddenOppositeKeys.add(formattedOpp);
+    }
+
+    // Ambil nilai shift yang sesuai
+    const targetShiftRaw = isShift2
+      ? manifestRowCocok.idPramujasaShift2 ?? manifestRowCocok.namaPramujasaShift2 ?? manifestRowCocok.id_pramujasa_shift2 ?? manifestRowCocok.ID_PRAMUJASA_SHIFT2
+      : manifestRowCocok.idPramujasaShift1 ?? manifestRowCocok.namaPramujasaShift1 ?? manifestRowCocok.id_pramujasa_shift1 ?? manifestRowCocok.ID_PRAMUJASA_SHIFT1;
+
+    if (targetShiftRaw && targetShiftRaw !== '-') {
+      const hasil = formatPramujasaName(targetShiftRaw);
+      if (hasil && hasil !== '-') return hasil;
+    }
+  }
+
+  // 3. Cek dataPramujasaDb jika ada
+  if (params.dataPramujasaDb && idPerjalananTarget) {
+    const pDb = params.dataPramujasaDb[idPerjalananTarget];
+    if (pDb?.petugas && pDb.petugas !== '-') {
+      const pUp = String(pDb.petugas).toUpperCase().trim();
+      const pNorm = normalisasiKodePegawai(pUp);
+      if (!forbiddenOppositeKeys.has(pUp) && (!pNorm || !forbiddenOppositeKeys.has(pNorm))) {
+        const hasil = formatPramujasaName(pDb.petugas);
+        if (hasil && hasil !== '-') return hasil;
+      }
+    }
+  }
+
+  // 4. Cari dari dataOperasional khusus rit yang se-shift (mencegah salah input R04/R08)
+  const ops = Object.values(params.dataOperasional || {});
+  for (const r of shiftRits) {
+    const found = ops.find((o) => {
+      if (!o || !o.idPramujasa || o.idPramujasa === '-') return false;
+      const oArm = normArmadaId(o.idArmada);
+      const oArmRaw = String(o.idArmada || '').toUpperCase().trim();
+      const armMatch = oArm === targetBusNorm || oArmRaw === rawTargetBusUpper;
+      const ritMatch = String(o.rit || '').toUpperCase().trim() === r;
+      return armMatch && ritMatch;
+    });
+
+    if (found?.idPramujasa) {
+      const pUp = String(found.idPramujasa).toUpperCase().trim();
+      const pNorm = normalisasiKodePegawai(pUp);
+      if (!forbiddenOppositeKeys.has(pUp) && (!pNorm || !forbiddenOppositeKeys.has(pNorm))) {
+        const hasil = formatPramujasaName(found.idPramujasa);
+        if (hasil && hasil !== '-') return hasil;
+      }
+    }
+  }
+
+  // 5. Cek operasionalRecord langsung jika sesuai shift
+  if (opRecAny?.idPramujasa && opRecAny.idPramujasa !== '-') {
+    const recRit = String(opRecAny.rit ?? '').trim();
+    if (recRit) {
+      const recIsShift2 = isRitShift2(recRit);
+      if (recIsShift2 === isShift2) {
+        const pUp = String(opRecAny.idPramujasa).toUpperCase().trim();
+        const pNorm = normalisasiKodePegawai(pUp);
+        if (!forbiddenOppositeKeys.has(pUp) && (!pNorm || !forbiddenOppositeKeys.has(pNorm))) {
+          const hasil = formatPramujasaName(opRecAny.idPramujasa);
+          if (hasil && hasil !== '-') return hasil;
+        }
+      }
+    }
+  }
+
+  return '';
+}
+

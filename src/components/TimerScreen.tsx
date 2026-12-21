@@ -10,6 +10,7 @@ import {
 import {
   DataPramujasaDbItem,
   MasterJadwalMap,
+  MasterPramujasaItem,
   MasterRitMap,
   MasterUrutItem,
   OperasionalMap,
@@ -35,14 +36,18 @@ import {
   getTerminalAwalFromMasterRit,
   handleLogoutAbsensi,
   hasSavedIdPerjalanan,
+  isRitShift2,
   jamKeMenit,
   jamSekarangHHMM,
   markSavedIdPerjalanan,
+  normArmadaId,
   normalKunciJS,
   normalisasiJamHHMM,
+  normTanggalManifest,
   pad2,
   postAppsScriptJson,
   resolveNextLockedQueueSlot,
+  resolvePramujasaForArmadaAndRit,
   tglHariIni,
   tulisStorage,
 } from '../utils/anteng';
@@ -431,11 +436,17 @@ export function TimerScreen({
   );
 
   const sumberManifestGabungan = useMemo<DataManifestSumber>(() => {
-    if (dataManifest) return dataManifest;
+    const list = Array.isArray(dataManifest)
+      ? dataManifest
+      : dataManifest && typeof dataManifest === 'object'
+      ? Object.values(dataManifest)
+      : [];
+    if (list.length > 0) return list;
+
     const op = operasionalRecord as Record<string, unknown> | undefined;
     if (op && typeof op === 'object') {
-      if (Array.isArray(op.DATA_MANIFEST)) return op.DATA_MANIFEST as Array<DataManifestRow>;
-      if (Array.isArray(op.dataManifest)) return op.dataManifest as Array<DataManifestRow>;
+      if (Array.isArray(op.DATA_MANIFEST) && op.DATA_MANIFEST.length > 0) return op.DATA_MANIFEST as Array<DataManifestRow>;
+      if (Array.isArray(op.dataManifest) && op.dataManifest.length > 0) return op.dataManifest as Array<DataManifestRow>;
       return [op];
     }
     return undefined;
@@ -454,6 +465,20 @@ export function TimerScreen({
     },
     role: 'PRAMUDI' | 'PRAMUJASA'
   ): string => {
+    if (role === 'PRAMUJASA') {
+      return resolvePramujasaForArmadaAndRit({
+        rit: target.rit,
+        lb: target.noLambung,
+        tanggal: target.tanggal,
+        dataManifest: sumber,
+        dataOperasional,
+        masterPramujasa: masterPetugasPramujasa as MasterPramujasaItem[],
+        idManifest: target.idManifest,
+        idPerjalanan: target.idPerjalanan,
+        operasionalRecord,
+      });
+    }
+
     if (!sumber) return '';
 
     const rows: DataManifestRow[] = Array.isArray(sumber)
@@ -467,29 +492,14 @@ export function TimerScreen({
     const idPerjUp = String(target.idPerjalanan || '').trim().toUpperCase();
     const idManUp = String(target.idManifest || '').trim().toUpperCase();
     const lbUp = String(target.noLambung || '').trim().toUpperCase();
-    const ritUp = String(target.rit || '').trim().toUpperCase();
+    const lbNorm = normArmadaId(lbUp);
     const tglTrim = String(target.tanggal || '').trim();
     const tglCompact = tglTrim.replace(/-/g, '');
 
-    const numRit = parseInt(ritUp.replace(/[^0-9]/g, ''), 10);
-    const isShift2 = !isNaN(numRit) && numRit >= 5;
-
-    const keysNama =
-      role === 'PRAMUDI'
-        ? ['namaPramudi', 'nama_pramudi', 'NAMA_PRAMUDI', 'pramudi', 'PRAMUDI']
-        : isShift2
-        ? ['namaPramujasaShift2', 'nama_pramujasa_shift2', 'NAMA_PRAMUJASA_SHIFT2', 'idPramujasaShift2', 'id_pramujasa_shift2', 'ID_PRAMUJASA_SHIFT2']
-        : ['namaPramujasaShift1', 'nama_pramujasa_shift1', 'NAMA_PRAMUJASA_SHIFT1', 'idPramujasaShift1', 'id_pramujasa_shift1', 'ID_PRAMUJASA_SHIFT1'];
-
-    const keysId =
-      role === 'PRAMUDI'
-        ? ['idPramudi', 'id_pramudi', 'ID_PRAMUDI']
-        : isShift2
-        ? ['idPramujasaShift2', 'id_pramujasa_shift2', 'ID_PRAMUJASA_SHIFT2']
-        : ['idPramujasaShift1', 'id_pramujasa_shift1', 'ID_PRAMUJASA_SHIFT1'];
+    const keysNama = ['namaPramudi', 'nama_pramudi', 'NAMA_PRAMUDI', 'pramudi', 'PRAMUDI'];
+    const keysId = ['idPramudi', 'id_pramudi', 'ID_PRAMUDI'];
 
     const ambilDariRow = (row: DataManifestRow): string => {
-      // 1. Coba nama langsung dari keys
       for (const k of keysNama) {
         const val = row[k];
         if (val && typeof val === 'string') {
@@ -497,15 +507,13 @@ export function TimerScreen({
           if (bersih) return bersih;
         }
       }
-      // 2. Coba ID dan lookup ke master
       for (const k of keysId) {
         const rawId = String(row[k] ?? '').trim();
         if (rawId && rawId !== '-') {
-          const mapToUse = role === 'PRAMUDI' ? lookupPramudi : lookupPramujasa;
           const up = rawId.toUpperCase();
           const norm = normalisasiKodePegawai(rawId);
-          if (mapToUse.has(up)) return mapToUse.get(up) || '';
-          if (norm && mapToUse.has(norm)) return mapToUse.get(norm) || '';
+          if (lookupPramudi.has(up)) return lookupPramudi.get(up) || '';
+          if (norm && lookupPramudi.has(norm)) return lookupPramudi.get(norm) || '';
           const bersih = bersihkanNamaPegawai(rawId);
           if (bersih) return bersih;
         }
@@ -513,7 +521,7 @@ export function TimerScreen({
       return '';
     };
 
-    // Langkah 1: Cari baris yang cocok berdasarkan idManifest atau idPerjalanan
+    // Langkah 1: Berdasarkan idManifest atau idPerjalanan
     for (const row of rows) {
       const rowIdMan = String(row.ID_MANIFEST ?? row.idManifest ?? row.id_manifest ?? '').trim().toUpperCase();
       const rowIdPerj = String(row.ID_PERJALANAN ?? row.idPerjalanan ?? row.id_perjalanan ?? '').trim().toUpperCase();
@@ -523,19 +531,21 @@ export function TimerScreen({
       }
     }
 
-    // Langkah 2: Cari baris manifest berdasarkan No Lambung (Armada) + Tanggal
+    // Langkah 2: Berdasarkan No Lambung (Armada) + Tanggal
     for (const row of rows) {
-      const rowLb = String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? row.no_lambung ?? row.lb ?? '').trim().toUpperCase();
-      if (!rowLb || rowLb !== lbUp) continue;
+      const rowLbRaw = String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? row.no_lambung ?? row.lb ?? '').trim();
+      const rowLbNorm = normArmadaId(rowLbRaw);
+      if (!rowLbNorm || rowLbNorm !== lbNorm) continue;
 
       const rowTgl = String(row.TANGGAL_OPERASIONAL ?? row.tanggalOperasional ?? row.tanggal ?? row.TANGGAL ?? '').trim();
-      const rowTglCompact = rowTgl.replace(/-/g, '');
+      const rowTglNorm = normTanggalManifest(rowTgl);
       const rowIdMan = String(row.ID_MANIFEST ?? row.idManifest ?? '').trim().toUpperCase();
 
       const tglCocok =
         !rowTgl ||
         rowTgl === tglTrim ||
-        (tglCompact && rowTglCompact === tglCompact) ||
+        rowTglNorm === tglTrim ||
+        (tglCompact && rowTgl.replace(/-/g, '') === tglCompact) ||
         (tglCompact && rowIdMan.includes(tglCompact));
 
       if (tglCocok) {
@@ -544,10 +554,10 @@ export function TimerScreen({
       }
     }
 
-    // Langkah 3: Fallback cari berdasarkan No Lambung (Armada) saja
+    // Langkah 3: Fallback berdasarkan No Lambung (Armada) saja
     for (const row of rows) {
-      const rowLb = String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? row.no_lambung ?? row.lb ?? '').trim().toUpperCase();
-      if (rowLb === lbUp) {
+      const rowLbRaw = String(row.ID_ARMADA ?? row.idArmada ?? row.noLambung ?? row.no_lambung ?? row.lb ?? '').trim();
+      if (normArmadaId(rowLbRaw) === lbNorm) {
         const ketemu = ambilDariRow(row);
         if (ketemu) return ketemu;
       }
@@ -591,67 +601,33 @@ export function TimerScreen({
   ]);
 
   const namaPramujasa = useMemo(() => {
-    const numRit = parseInt(rit.replace(/[^0-9]/g, ''), 10);
-    const isShift2 = !isNaN(numRit) && numRit >= 5;
-
-    // 1. Prioritas Utama: Cari dari DB_MANIFEST (sumber resmi pembagian shift)
-    const fromManifest = cariDariDataManifest(
-      sumberManifestGabungan,
-      {
-        idPerjalanan,
-        idManifest: operasionalRecord?.idManifest,
-        noLambung: targetBusForRit,
-        rit,
-        tanggal,
-      },
-      'PRAMUJASA'
-    );
-    if (fromManifest && fromManifest !== '-') return fromManifest;
-
-    // 2. Prioritas Kedua: dataPramujasaDb (transaksi Pramujasa yang sudah tercatat hari ini)
-    const pramDbEntry = dataPramujasaDb?.[idPerjalanan];
-    if (pramDbEntry?.petugas) {
-      const res = formatNamaValidasi(pramDbEntry.petugas, lookupPramujasa, '');
-      if (res && res !== '-') return res;
-    }
-
-    // 3. Prioritas Ketiga: dataOperasional se-shift (mencegah salah ketik data pada R04/R08 di spreadsheet)
-    const ops = Object.values(dataOperasional || {});
-    const targetLb = targetBusForRit.toUpperCase();
-    const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
-
-    for (const r of shiftRits) {
-      const found = ops.find(
-        (o) =>
-          o &&
-          String(o.idArmada || '').trim().toUpperCase() === targetLb &&
-          String(o.rit || '').trim().toUpperCase() === r &&
-          o.idPramujasa &&
-          o.idPramujasa !== '-'
-      );
-      if (found?.idPramujasa) {
-        const res = formatNamaValidasi(found.idPramujasa, lookupPramujasa, '');
-        if (res && res !== '-') return res;
-      }
-    }
-
-    // 4. Prioritas Keempat: dari operasionalRecord langsung jika ada
-    const op = operasionalRecord as Record<string, unknown> | undefined;
-    const rawOp =
-      op?.idPramujasa ??
-      (isShift2 ? (op?.idPramujasaShift2 ?? op?.namaPramujasaShift2) : (op?.idPramujasaShift1 ?? op?.namaPramujasaShift1)) ??
-      '';
-    return formatNamaValidasi(rawOp, lookupPramujasa, '-');
+    const res = resolvePramujasaForArmadaAndRit({
+      rit,
+      lb: targetBusForRit,
+      tanggal,
+      dataManifest: sumberManifestGabungan,
+      dataOperasional,
+      masterPramujasa: masterPetugasPramujasa as MasterPramujasaItem[],
+      idManifest: operasionalRecord?.idManifest,
+      idPerjalanan,
+      idPerjalananAsal,
+      isCadangan,
+      dataPramujasaDb,
+      operasionalRecord,
+    });
+    return res || '-';
   }, [
-    sumberManifestGabungan,
-    idPerjalanan,
-    operasionalRecord,
-    targetBusForRit,
     rit,
+    targetBusForRit,
     tanggal,
-    dataPramujasaDb,
+    sumberManifestGabungan,
     dataOperasional,
-    lookupPramujasa,
+    masterPetugasPramujasa,
+    operasionalRecord,
+    idPerjalanan,
+    idPerjalananAsal,
+    isCadangan,
+    dataPramujasaDb,
   ]);
 
   const ritInfo = useMemo(() => {
@@ -865,6 +841,17 @@ export function TimerScreen({
       formatNamaValidasi(rec.pramudi, lookupPramudi, namaPramudi);
 
     const pramujasaVal =
+      resolvePramujasaForArmadaAndRit({
+        rit: pl.rit,
+        lb: pl.noLambung,
+        tanggal: pl.tanggal,
+        dataManifest: sumberManifestGabungan,
+        dataOperasional,
+        masterPramujasa: masterPetugasPramujasa as MasterPramujasaItem[],
+        idManifest: rec.idManifest,
+        idPerjalanan: pl.idPerjalanan,
+        operasionalRecord,
+      }) ||
       cariDariDataManifest(sumberManifestGabungan, manifestCtx, 'PRAMUJASA') ||
       formatNamaValidasi(rec.pramujasa, lookupPramujasa, namaPramujasa);
 
@@ -1518,7 +1505,7 @@ export function TimerScreen({
           <div className="space-y-2.5 pt-2">
             <button
               type="button"
-              disabled={sending}
+              disabled={sending || sudahTerkirim}
               onClick={() => void handleSimpan()}
               className={`w-full py-4 rounded-2xl font-extrabold text-lg text-white transition-colors cursor-pointer disabled:cursor-not-allowed ${
                 sudahTerkirim

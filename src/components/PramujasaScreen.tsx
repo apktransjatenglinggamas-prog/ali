@@ -922,9 +922,26 @@ export function PramujasaScreen({
       4000
     );
     const timerObj = (rawTimer && typeof rawTimer === 'object' ? (rawTimer as Record<string, unknown>) : {}) as Record<string, unknown>;
-    const actualRaw = timerObj.aktual ?? timerObj.jamBerangkatAktual ?? timerObj.jam_berangkat_aktual ?? timerObj.JAM_AKTUAL ?? (timerObj.data as Record<string, unknown>)?.aktual ?? (timerObj.timer as Record<string, unknown>)?.aktual ?? '';
+    
+    // Fallback bertingkat jika live API_TIMER tertunda atau offline:
+    const opEntry = dataOperasional?.[idPerjalanan] || Object.values(dataOperasional || {}).find((o) => o?.idPerjalanan === idPerjalanan);
+    const opJamBerangkat = opEntry?.aktual || opEntry?.jamBerangkat || '';
+    const localTimerList = bacaStorage<Record<string, unknown>>('anteng_riwayat_timer');
+    const localTimerRec = localTimerList.find((t) => t?.idPerjalanan === idPerjalanan);
+    const localJamBerangkat = String(localTimerRec?.aktual || localTimerRec?.jamBerangkat || '');
+
+    const actualRaw =
+      timerObj.aktual ??
+      timerObj.jamBerangkatAktual ??
+      timerObj.jam_berangkat_aktual ??
+      timerObj.JAM_AKTUAL ??
+      (timerObj.data as Record<string, unknown>)?.aktual ??
+      (timerObj.timer as Record<string, unknown>)?.aktual ??
+      opJamBerangkat ??
+      localJamBerangkat ??
+      '';
     const jamBerangkatTimer = normalisasiJamHHMM(String(actualRaw)) || String(actualRaw).trim() || '';
-    const pramudiRaw = String(timerObj.pramudi ?? (timerObj.data as Record<string, unknown>)?.pramudi ?? '').trim();
+    const pramudiRaw = String(timerObj.pramudi ?? (timerObj.data as Record<string, unknown>)?.pramudi ?? opEntry?.idPramudi ?? '').trim();
     const namaPramudiFinal = selectedPramudi?.nama || pramudiRaw || '';
 
     const globalRow = {
@@ -1013,6 +1030,8 @@ export function PramujasaScreen({
     const kecepatanRataRata =
       waktuTempuhMenit !== null && waktuTempuhMenit > 0 && jarakKm !== null
         ? `${((jarakKm * 60) / waktuTempuhMenit).toFixed(1).replace('.', ',')} km/jam`
+        : waktuTempuhMenit === 0
+        ? '0,0 km/jam'
         : 'Tidak tersedia';
 
     const waText =

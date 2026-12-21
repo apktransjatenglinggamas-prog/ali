@@ -32,14 +32,18 @@ import {
   getTerminalAkhirFromMasterRit,
   handleLogoutAbsensi,
   hitungSelisihMenit,
+  isRitShift2,
   jamKeMenit,
   jamSekarangHHMM,
   markSavedIdPerjalanan,
+  normArmadaId,
   normalKunciJS,
   normalisasiJamHHMM,
+  normTanggalManifest,
   pad2,
   postAppsScriptJson,
   resolveNextLockedQueueSlot,
+  resolvePramujasaForArmadaAndRit,
   tglHariIni,
   tulisStorage,
 } from '../utils/anteng';
@@ -387,7 +391,8 @@ export function PpaScreen({
   const manifestCocok = useMemo((): ManifestRecord | null => {
     if (!Array.isArray(dataManifest) || dataManifest.length === 0) return null;
     const targetManifestId = String(operasionalCocok?.idManifest || '').trim().toUpperCase();
-    const targetLb = lb.trim().toUpperCase();
+    const targetBusRaw = (isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim() : lb).trim();
+    const targetBusNorm = normArmadaId(targetBusRaw);
     const targetKor = koridor.trim().toUpperCase();
 
     return (
@@ -399,16 +404,16 @@ export function PpaScreen({
       dataManifest.find(
         (m) =>
           m &&
-          String(m.idArmada || '').trim().toUpperCase() === targetLb &&
-          String(m.tanggalOperasional || '').trim() === tanggal &&
+          normArmadaId(m.idArmada) === targetBusNorm &&
+          normTanggalManifest(m.tanggalOperasional) === tanggal &&
           (!m.koridor || String(m.koridor).trim().toUpperCase() === targetKor)
       ) ||
       dataManifest.find(
-        (m) => m && String(m.idArmada || '').trim().toUpperCase() === targetLb
+        (m) => m && normArmadaId(m.idArmada) === targetBusNorm
       ) ||
       null
     );
-  }, [dataManifest, operasionalCocok, lb, koridor, tanggal]);
+  }, [dataManifest, operasionalCocok, lb, koridor, tanggal, isCadangan, idPerjalananAsal]);
 
   const namaPramudiAktif = useMemo(
     () =>
@@ -424,36 +429,43 @@ export function PpaScreen({
   );
 
   const namaPramujasaAktif = useMemo(() => {
+    const res = resolvePramujasaForArmadaAndRit({
+      rit,
+      lb,
+      tanggal,
+      dataManifest,
+      dataOperasional,
+      masterPramujasa,
+      idManifest: operasionalCocok?.idManifest,
+      idPerjalanan,
+      idPerjalananAsal,
+      isCadangan,
+      dataPramujasaDb,
+      operasionalRecord: operasionalCocok,
+    });
+    if (res && res !== '-') return res;
+
     const timerRec = timerData as (TimerLookupData & { pramujasa?: string }) | null;
-    const numRit = parseInt(rit.replace(/[^0-9]/g, ''), 10);
-    const isShift2 = !isNaN(numRit) && numRit >= 5;
-
-    // Cari dari dataOperasional se-shift jika manifest tidak ketemu
-    const ops = Object.values(dataOperasional || {});
-    const targetLb = (isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim() : lb).trim().toUpperCase();
-    const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
-    let opShiftPramujasa: string | undefined;
-    for (const r of shiftRits) {
-      const found = ops.find(
-        (o) =>
-          o &&
-          String(o.idArmada || '').trim().toUpperCase() === targetLb &&
-          String(o.rit || '').trim().toUpperCase() === r &&
-          o.idPramujasa &&
-          o.idPramujasa !== '-'
-      );
-      if (found?.idPramujasa) {
-        opShiftPramujasa = found.idPramujasa;
-        break;
-      }
+    if (timerRec?.pramujasa) {
+      const clean = selesaikanNamaPegawai([timerRec.pramujasa], pramujasaMap);
+      if (clean && clean !== '-') return clean;
     }
-
-    const kandidat = isShift2
-      ? [manifestCocok?.idPramujasaShift2, timerRec?.pramujasa, opShiftPramujasa, operasionalCocok?.idPramujasa]
-      : [manifestCocok?.idPramujasaShift1, timerRec?.pramujasa, opShiftPramujasa, operasionalCocok?.idPramujasa];
-
-    return selesaikanNamaPegawai(kandidat, pramujasaMap);
-  }, [operasionalCocok, manifestCocok, timerData, pramujasaMap, rit, dataOperasional, isCadangan, idPerjalananAsal, lb]);
+    return '-';
+  }, [
+    rit,
+    lb,
+    tanggal,
+    dataManifest,
+    dataOperasional,
+    masterPramujasa,
+    operasionalCocok,
+    idPerjalanan,
+    idPerjalananAsal,
+    isCadangan,
+    dataPramujasaDb,
+    timerData,
+    pramujasaMap,
+  ]);
 
   // ===== ARAH dari MASTER_RIT (bukan MASTER_JADWAL, bukan ketikan manual) =====
   const ritInfo = useMemo(() => {
@@ -1399,7 +1411,7 @@ export function PpaScreen({
           <div className="space-y-2.5 pt-2">
             <button
               type="button"
-              disabled={sending || loadingTimer || !timerData || !timerData.aktual}
+              disabled={sending || loadingTimer || !timerData || !timerData.aktual || existingValidRecord}
               onClick={() => void handleSimpan()}
               className={`w-full py-4 rounded-2xl font-extrabold text-lg text-white cursor-pointer disabled:cursor-not-allowed ${
                 existingValidRecord

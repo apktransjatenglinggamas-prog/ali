@@ -47,16 +47,20 @@ import {
   formatRupiah,
   getAppsScriptJson,
   handleLogoutAbsensi,
+  getShiftForRit,
+  getTerminalAkhirFromMasterRit,
   hasSavedIdPerjalanan,
+  isRitShift2,
   jamSekarangHHMM,
   kompresGambarFile,
   markSavedIdPerjalanan,
+  normArmadaId,
   postAppsScriptJson,
   resolveLfPhotoUrl,
+  resolvePramujasaForArmadaAndRit,
   tglHariIni,
   timestampSekarang,
   tulisStorage,
-  getTerminalAkhirFromMasterRit,
 } from '../utils/anteng';
 import { LogoutModal } from './LogoutModal';
 import { ModuleBottomBar } from './ModuleBottomBar';
@@ -961,8 +965,7 @@ export function KasirScreen({
       const idp = String(r.idPerjalanan || '');
       const cocokTgl = t === tanggal || idp.endsWith(tanggal.split('-').join(''));
       const s = String(r.shift || '').toUpperCase();
-      const rNum = parseInt(String(r.rit || '').replace(/\D/g, ''), 10);
-      const isShift2 = s.includes('2') || (!isNaN(rNum) && rNum >= 5);
+      const isShift2 = isRitShift2(String(r.rit || ''), s);
       const cocokShift = shiftNorm.includes('2') ? isShift2 : !isShift2;
 
       const lbName = String((r as { noLambung?: string; lb?: string }).noLambung || (r as { lb?: string }).lb || 'LB01').toUpperCase();
@@ -1238,57 +1241,31 @@ export function KasirScreen({
   const idPramujasaOperasional = (operasionalRecord?.idPramujasa || '').trim();
 
   const namaPramujasaFromDb = useMemo(() => {
-    const numRit = parseInt(rit.replace(/[^0-9]/g, ''), 10);
-    const isShift2 = !isNaN(numRit) && numRit >= 5;
-    const targetLb = (isCadangan && idPerjalananAsal.trim() ? idPerjalananAsal.trim() : lb).trim().toUpperCase();
-
-    // 1. Coba dari DB_MANIFEST
-    if (Array.isArray(dataManifest) && dataManifest.length > 0) {
-      const targetManId = String(operasionalRecord?.idManifest || '').trim().toUpperCase();
-      const m =
-        (targetManId ? dataManifest.find((x) => x && String(x.idManifest || '').trim().toUpperCase() === targetManId) : undefined) ||
-        dataManifest.find((x) => x && String(x.idArmada || '').trim().toUpperCase() === targetLb && String(x.tanggalOperasional || '').trim() === tanggal) ||
-        dataManifest.find((x) => x && String(x.idArmada || '').trim().toUpperCase() === targetLb);
-      if (m) {
-        const raw = isShift2 ? m.idPramujasaShift2 : m.idPramujasaShift1;
-        if (raw && raw !== '-') {
-          const idUp = raw.toUpperCase().trim();
-          const found = (masterPramujasa || []).find(
-            (p) => p.id.toUpperCase().trim() === idUp || p.nama.toUpperCase().trim() === idUp
-          );
-          if (found?.nama) return found.nama.trim();
-          const clean = raw.includes(' - ') ? raw.split(' - ').slice(1).join(' - ').trim() : raw;
-          if (clean && !/^(P[RJMGD]|EMP|PEG|ID)[-_]?\d+$/i.test(clean)) return clean;
-        }
-      }
-    }
-
-    // 2. Coba dari dataOperasional se-shift
-    const ops = Object.values(dataOperasional || {});
-    const shiftRits = isShift2 ? ['R05', 'R06', 'R07', 'R08'] : ['R01', 'R02', 'R03', 'R04'];
-    for (const r of shiftRits) {
-      const found = ops.find(
-        (o) =>
-          o &&
-          String(o.idArmada || '').trim().toUpperCase() === targetLb &&
-          String(o.rit || '').trim().toUpperCase() === r &&
-          o.idPramujasa &&
-          o.idPramujasa !== '-'
-      );
-      if (found?.idPramujasa) {
-        const idUp = found.idPramujasa.toUpperCase().trim();
-        const masterMatch = (masterPramujasa || []).find((p) => p.id.toUpperCase().trim() === idUp);
-        if (masterMatch?.nama) return masterMatch.nama.trim();
-      }
-    }
-
-    if (!idPramujasaOperasional) return '';
-    const idUp = idPramujasaOperasional.toUpperCase();
-    const found = (masterPramujasa || []).find(
-      (p) => p.id.toUpperCase().trim() === idUp
-    );
-    return (found?.nama || '').trim();
-  }, [dataManifest, operasionalRecord, rit, isCadangan, idPerjalananAsal, lb, tanggal, dataOperasional, idPramujasaOperasional, masterPramujasa]);
+    return resolvePramujasaForArmadaAndRit({
+      rit,
+      lb,
+      tanggal,
+      dataManifest,
+      dataOperasional,
+      masterPramujasa,
+      idManifest: operasionalRecord?.idManifest,
+      idPerjalanan,
+      idPerjalananAsal,
+      isCadangan,
+      operasionalRecord,
+    });
+  }, [
+    rit,
+    lb,
+    tanggal,
+    dataManifest,
+    dataOperasional,
+    masterPramujasa,
+    operasionalRecord,
+    idPerjalanan,
+    idPerjalananAsal,
+    isCadangan,
+  ]);
 
   useEffect(() => {
     if (!idPerjalanan) return;
@@ -1379,8 +1356,18 @@ export function KasirScreen({
 
   const handleRitChange = (newRit: string) => {
     setRit(newRit);
-    const rNum = parseInt(String(newRit).replace(/\D/g, ''), 10);
-    setShift(!isNaN(rNum) && rNum >= 5 ? 'SHIFT 2' : 'SHIFT 1');
+    setShift(getShiftForRit(newRit));
+  };
+
+  const handleShiftChange = (newShift: string) => {
+    setShift(newShift);
+    const isS2 = newShift.includes('2');
+    const rNum = parseInt(String(rit).replace(/\D/g, ''), 10);
+    if (isS2 && (isNaN(rNum) || rNum < 5)) {
+      setRit('R05');
+    } else if (!isS2 && (isNaN(rNum) || rNum >= 5)) {
+      setRit('R01');
+    }
   };
 
   const todayKasirRecords = useMemo(
@@ -1435,8 +1422,7 @@ export function KasirScreen({
 
       const tot = Number(r.totalPendapatan) || 0;
       const pnp = Number(r.totalPenumpang) || 0;
-      const rNum = parseInt(String(r.rit || '').replace(/\D/g, ''), 10);
-      const isShift2 = r.shift?.toUpperCase().includes('2') || (!isNaN(rNum) && rNum >= 5);
+      const isShift2 = isRitShift2(r.rit, r.shift);
 
       const targetShift = isShift2 ? map[b].shift2 : map[b].shift1;
       targetShift.rp += tot;
@@ -1481,8 +1467,7 @@ export function KasirScreen({
   const filteredDetailRecords = useMemo(() => {
     return todayKasirRecords.filter((r) => {
       const term = getTerminalAkhirFromMasterRit(r.noLambung, r.rit);
-      const rNum = parseInt(String(r.rit || '').replace(/\D/g, ''), 10);
-      const isShift2 = r.shift?.toUpperCase().includes('2') || (!isNaN(rNum) && rNum >= 5);
+      const isShift2 = isRitShift2(r.rit, r.shift);
       const shiftName = isShift2 ? 'Shift 2' : 'Shift 1';
 
       const matchTerminal =
@@ -1510,9 +1495,7 @@ export function KasirScreen({
   const setoranHariIniFilteredRecords = useMemo(() => {
     return todayKasirRecords.filter((r) => {
       const term = getTerminalAkhirFromMasterRit(r.noLambung, r.rit);
-      const isShift2 =
-        r.shift?.toUpperCase().includes('2') ||
-        parseInt(String(r.rit || '').replace(/\D/g, ''), 10) >= 5;
+      const isShift2 = isRitShift2(r.rit, r.shift);
       const shiftName = isShift2 ? 'Shift 2' : 'Shift 1';
       return (
         term.toUpperCase() === selectedSetoranTerminal.toUpperCase() &&
@@ -1535,9 +1518,7 @@ export function KasirScreen({
     return combos.map((c) => {
       const recs = todayKasirRecords.filter((r) => {
         const term = getTerminalAkhirFromMasterRit(r.noLambung, r.rit);
-        const isShift2 =
-          r.shift?.toUpperCase().includes('2') ||
-          parseInt(String(r.rit || '').replace(/\D/g, ''), 10) >= 5;
+        const isShift2 = isRitShift2(r.rit, r.shift);
         const shiftName = isShift2 ? 'Shift 2' : 'Shift 1';
         return (
           term.toUpperCase() === c.terminal.toUpperCase() &&
@@ -2333,7 +2314,7 @@ export function KasirScreen({
               <label className="block text-xs font-black text-slate-800 mb-1.5">Shift</label>
               <select
                 value={shift}
-                onChange={(e) => setShift(e.target.value)}
+                onChange={(e) => handleShiftChange(e.target.value)}
                 className="w-full px-2 py-2.5 rounded-2xl border-2 border-[#005ea6] font-black text-center bg-white text-slate-900 text-base shadow-xs"
               >
                 <option value="SHIFT 1">Shift 1</option>
@@ -2539,7 +2520,7 @@ export function KasirScreen({
           <div className="space-y-2.5 pt-1">
             <button
               type="button"
-              disabled={sending}
+              disabled={sending || Boolean(existingValidRecord)}
               onClick={() => void handleSimpan()}
               className={`w-full py-4 rounded-2xl text-white font-extrabold text-lg cursor-pointer disabled:opacity-60 ${
                 existingValidRecord
@@ -3096,9 +3077,8 @@ export function KasirScreen({
                           <div className="space-y-1.5">
                             {filteredDetailRecords.map((item) => {
                               const term = getTerminalAkhirFromMasterRit(item.noLambung, item.rit);
-                              const rNum = parseInt(String(item.rit || '').replace(/\D/g, ''), 10);
-                              const isShift2 = item.shift?.toUpperCase().includes('2') || (!isNaN(rNum) && rNum >= 5);
-                              const shiftLabel = item.shift || (isShift2 ? 'SHIFT 2' : 'SHIFT 1');
+                              const isShift2 = isRitShift2(item.rit, item.shift);
+                              const shiftLabel = isShift2 ? 'SHIFT 2' : 'SHIFT 1';
                               const isCad = item.noLambung.toUpperCase().includes('LBC') || item.noLambung.toUpperCase().includes('LBCO');
                               const lbDisplay = isCad ? 'LBCO1 (Cadangan)' : item.noLambung;
 
