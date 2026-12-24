@@ -4,7 +4,8 @@
 // BLOK JENIS BISA DILIPAT: tiap jenis punya tombol Lihat / Sembunyikan
 // supaya halaman pendek di HP. Menutup blok TIDAK menghapus isi input.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Mic, Trash2 } from 'lucide-react';
+import { ChevronRight, Lock, Mic, Trash2 } from 'lucide-react';
+import { UrutOverrideModal } from './UrutOverrideModal';
 import {
   KategoriCounts,
   KategoriKey,
@@ -184,6 +185,7 @@ export function PramujasaScreen({
 }: PramujasaScreenProps) {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showTukarModal, setShowTukarModal] = useState(false);
+  const [showOverrideModal, setShowOverrideModal] = useState(false);
   const [tanggal, setTanggal] = useState(tglHariIni());
   const [koridor, setKoridor] = useState('KOR01');
   const [lb, setLb] = useState('LB01');
@@ -1034,6 +1036,9 @@ export function PramujasaScreen({
         ? '0,0 km/jam'
         : 'Tidak tersedia';
 
+    const turunHalteAkhir = halteAkhirItem ? halteAkhirItem.penumpangTurun || 0 : (ringkasRit.totalTurunRit || 0);
+    const totalPnpVal = ringkasRit.totalTunai + ringkasRit.totalNonTunai + (ringkasRit.totalPPTRit || 0) + (ringkasRit.totalTransitRit || 0) + ringkasRit.totalManual;
+
     const waText =
       `✅ *TEMAN ANTENG - VALIDASI PRAMUJASA*\n` +
       `Lokasi tiba : ${lokasiTiba}\n` +
@@ -1043,6 +1048,8 @@ export function PramujasaScreen({
       `Pnp Manual : ${ringkasRit.totalManual}\n` +
       `Pnp Transit : ${ringkasRit.totalTransitRit || 0}\n` +
       `Pnp PPT : ${ringkasRit.totalPPTRit || 0}\n` +
+      `Pnp Turun : ${turunHalteAkhir}\n` +
+      `Total pnp : ${totalPnpVal}\n` +
       `Waktu tempuh : ${waktuTempuh} (${jamBerangkatTimer || '-'} - ${jamTibaAkhir})\n` +
       `Kecepatan rata-rata : ${kecepatanRataRata}\n` +
       `Jam tiba : ${jamTibaAkhir}\n` +
@@ -1227,6 +1234,60 @@ export function PramujasaScreen({
           ) : (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-[11px] font-bold text-amber-900">
               Jadwal Pramujasa belum ditemukan di DATA_MANIFEST — No. Lambung &amp; Shift masih dapat dipilih manual.
+            </div>
+          )}
+
+          {/* Tombol Khusus untuk Lewati Urutan atau Aktifkan LBC01 */}
+          <button
+            type="button"
+            onClick={() => setShowOverrideModal(true)}
+            className="w-full py-2.5 px-3.5 rounded-xl border-2 border-amber-400 bg-linear-to-r from-amber-100 via-amber-200 to-amber-100 hover:from-amber-200 hover:to-amber-200 text-amber-950 font-black text-xs sm:text-sm flex items-center justify-between shadow-xs transition-all cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center text-xs shadow-xs font-black">
+                ⚠️
+              </span>
+              <span>Tombol Khusus: Armada Terlewat / LBC01</span>
+            </span>
+            <span className="text-[11px] font-extrabold text-amber-900 bg-white/70 px-2 py-0.5 rounded-md flex items-center gap-0.5">
+              Buka <ChevronRight className="w-3 h-3" />
+            </span>
+          </button>
+
+          {tampilPanelCadangan && (
+            <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 space-y-2.5">
+              <p className="font-extrabold text-amber-900">🚌 ARMADA CADANGAN AKTIF — {lb}</p>
+              <p className="text-xs text-amber-800">
+                Bus ini menggantikan bus reguler. Lengkapi keterangan pengganti di bawah.
+              </p>
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  Status Perjalanan
+                </label>
+                <select
+                  value={statusPerjalanan}
+                  onChange={(e) => setStatusPerjalanan(e.target.value)}
+                  className="w-full px-2 py-3 rounded-xl border-2 border-slate-800 font-bold text-center bg-white text-slate-900 text-xs"
+                >
+                  <option value="PENGGANTI">PENGGANTI</option>
+                  <option value="LANJUTAN_SETELAH_PERBAIKAN">LANJUTAN_SETELAH_PERBAIKAN</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  Menggantikan No. Lambung (Bus Reguler)
+                </label>
+                <select
+                  value={idPerjalananAsal}
+                  onChange={(e) => setIdPerjalananAsal(e.target.value)}
+                  className="w-full px-2 py-3 rounded-xl border-2 border-slate-800 font-bold text-center bg-white text-slate-900 text-xs"
+                >
+                  <option value="">-- Pilih No. Lambung yang Diganti --</option>
+                  {LIST_LB.filter((b) => b !== 'LBC01' && b !== 'LBCO1').map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
 
@@ -2178,6 +2239,39 @@ export function PramujasaScreen({
         currentHalteId={selectedHalteId}
         onApplyParsedData={handleApplyVoiceData}
         showToast={showToast}
+      />
+
+      <UrutOverrideModal
+        isOpen={showOverrideModal}
+        onClose={() => setShowOverrideModal(false)}
+        title="Menu Khusus Urutan & Armada Pramujasa"
+        subtitle="Gunakan jika menggunakan Armada Cadangan (LBC01)."
+        tanggal={tanggal}
+        activeSlot={{ idArmada: lb, rit, koridor, shift, noUrut: 1, terminalAwal: 'Terminal', polaOperasional: 'REGULER' }}
+        isLbcActive={isCadangan}
+        effectiveQueue={[]}
+        isSlotDone={() => false}
+        koridor={koridor}
+        lookupSource="DATA_TIMER"
+        onSelectSlot={(slot) => {
+          setLb(slot.idArmada);
+          setRit(slot.rit);
+          showToast(`Armada disetel ke ${slot.idArmada} - ${slot.rit}`, 'ok');
+        }}
+        onToggleLbc={(active) => {
+          if (active) {
+            setLb('LBC01');
+            showToast('Armada Cadangan LBC01 diaktifkan', 'warn');
+          } else {
+            setLb('LB01');
+            showToast('Kembali ke armada reguler', 'ok');
+          }
+        }}
+        onResetToAuto={() => {
+          setLb('LB01');
+          showToast('Kembali ke default.', 'ok');
+        }}
+        isAutoActive={!isCadangan}
       />
     </div>
   );
